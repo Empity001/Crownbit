@@ -55,16 +55,6 @@ mac:
   artifactName: '${productName}-setup-${version}-${arch}.${ext}'
   category: 'public.app-category.games'
 
-# Linux Configuration
-linux:
-  target: 'AppImage'
-  artifactName: 'Empi-Launcher-${version}.${ext}'
-  icon: 'build/icon.png'
-  maintainer: 'Empity001'
-  vendor: 'Empity001'
-  synopsis: 'EmpiLauncher'
-  description: 'Launcher personalizado de EmpiLauncher: instala y actualiza mods, configuraciones y el juego automaticamente.'
-  category: 'Game'
 
 
 directories:

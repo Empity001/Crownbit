@@ -365,15 +365,14 @@ async function refreshStatus() {
 async function refreshLauncher() {
     const first = !state.launcher
     state.launcher = await api('/api/launcher')
-    // a build compiled earlier and not sent yet (with its style, if it had one): the page comes back with that version picked, so Enviar is right there
+    // a style build compiled earlier and not sent yet: the page comes back with that style picked, so Enviar is right there
     const build = state.launcher.build
-    if (first && build && !build.sent) {
-        if (build.style && !state.launcherStyle) { state.launcherStyle = build.style; state.notes = state.styleNotes = build.notes || '' }
-        else if (build.notes && !state.notes) state.notes = build.notes
+    if (first && build && !build.sent && build.style && !state.launcherStyle) {
+        state.launcherStyle = build.style
+        state.notes = state.styleNotes = build.notes || ''
         const info = state.launcher
         const choice = ['patch', 'minor', 'major'].find((k) => info.next[k] === build.version) || (info.version === build.version ? 'same' : null)
         if (choice) state.launcherChoice = choice
-        if (build.kind && info.kinds && info.kinds[build.kind]) state.launcherKind = build.kind
     }
 }
 
@@ -1508,17 +1507,8 @@ function refreshStyleNotes() {
 function launcherKind() {
     const info = state.launcher
     if (!info) return 'native'
-    const wanted = state.launcherKind === 'linux' ? 'native' : state.launcherKind || info.kind
+    const wanted = state.launcherKind || info.kind
     return info.kinds && info.kinds[wanted] ? wanted : Object.keys(info.kinds || {}).find((k) => info.kinds[k]) || 'classic'
-}
-
-/** What "Nativo" builds on this PC: both systems when it can, otherwise the one it can (the other is added by compiling on that system). */
-function nativeDetail(info) {
-    const t = info.targets || []
-    if (t.includes('native') && t.includes('linux')) return 'Windows + Linux · recomendado'
-    if (t.includes('linux')) return 'Solo Linux aquí · Windows se agrega compilando en Windows'
-    if (t.includes('native')) return 'Solo Windows aquí · Linux se agrega compilando en Linux'
-    return 'No se puede compilar aquí'
 }
 
 function renderLauncher() {
@@ -1576,9 +1566,9 @@ function renderLauncher() {
             h('textarea', { style: 'margin-top:14px', placeholder: '- Arreglado el login\n- Nuevo fondo', 'aria-label': 'Qué cambia en esta versión', oninput: (event) => { state.notes = event.target.value } }, state.notes)),
         h('section', { class: 'module span2' },
             h('div', { class: 'module-head' }, h('h2', {}, 'Instalador')),
-            h('p', { class: 'muted' }, 'El nativo es el launcher nuevo (ligero): un solo Compilar hace el de Windows (WPF) y el de Linux (Avalonia, .tar.gz) y un solo Enviar sube los dos al mismo Release. El clásico es el de Electron, por si hay que volver atrás.'),
+            h('p', { class: 'muted' }, 'El nativo es el launcher nuevo (ligero, en WPF). El clásico es el de Electron, por si hay que volver atrás.'),
             h('div', { class: 'version-choices', role: 'radiogroup', 'aria-label': 'Tipo de instalador', style: 'margin-top:14px' },
-                kindChoice('native', 'Nativo', nativeDetail(info)),
+                kindChoice('native', 'Nativo', 'WPF + motor · recomendado'),
                 kindChoice('classic', 'Clásico', 'Electron · el de antes')),
             launcherKind() === 'native' && info.migrates ? h('p', { class: 'note' }, icon('alert'), 'Los jugadores que todavía tienen el launcher viejo (Electron) recibirán este instalador como actualización: se les instala el nuevo y se les quita el viejo, y conservan sus cuentas, mods e instancias.') : null,
             notOffered ? h('p', { class: 'note' }, icon('alert'), `Los launchers solo se actualizan a una versión MAYOR que la publicada (${info.latestTag}). Con ${launcherVersion()} nadie recibirá esta actualización: elige Parche, Menor o Mayor.`) : null),
@@ -1614,7 +1604,7 @@ function pendingStyles(info) {
         pending.length
             ? h('div', { class: 'style-choices', role: 'radiogroup', 'aria-label': 'Estilo que sale en esta versión', style: 'margin-top:14px' }, ...pending.map(card))
             : h('p', { class: 'note' }, icon('checkCircle'), 'Todos los estilos ya están publicados.'),
-        chosen && launcherKind() === 'classic' ? h('p', { class: 'note' }, icon('alert'), 'Los estilos solo existen en el launcher nativo: elige el instalador Nativo (Windows o Linux) abajo.') : null,
+        chosen && launcherKind() !== 'native' ? h('p', { class: 'note' }, icon('alert'), 'Los estilos solo existen en el launcher nativo: elige el instalador Nativo abajo.') : null,
         out.length ? h('p', { class: 'muted', style: 'margin-top:12px;font-size:12px' }, `Ya publicados: ${out.map((s) => `${s.name} (v${s.releasedIn})`).join(', ')}.`) : null)
 }
 

@@ -15,7 +15,7 @@ const main = process.env.ENGINE_MAIN || path.join(here, '..', 'src', 'main.js')
 const argIndex = process.argv.indexOf('--user-data')
 const userData = argIndex >= 0 ? process.argv[argIndex + 1] : fs.mkdtempSync(path.join(os.tmpdir(), 'empi-engine-'))
 const dataDir = path.join(userData, 'data')   // isolated on purpose: the real game installation must never be touched by a test
-const pipe = process.platform === 'win32' ? `empi-engine-test-${process.pid}` : path.join(os.tmpdir(), `empi-engine-test-${process.pid}.sock`)   // Unix: a socket in the temp folder, not a file in the working directory
+const pipe = `empi-engine-test-${process.pid}`
 const token = crypto.randomBytes(16).toString('hex')
 
 const engine = spawn(process.env.ENGINE_NODE || process.execPath, [main, '--pipe', pipe, '--token', token, '--user-data', userData, '--data-dir', dataDir, '--app-version', '0.0.0-test'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env } })
@@ -29,7 +29,7 @@ await new Promise((resolve, reject) => {
     setTimeout(() => reject(new Error('engine did not become ready in 15 s')), 15000)
 })
 
-const socket = net.connect(process.platform === 'win32' ? `\\\\.\\pipe\\${pipe}` : pipe)
+const socket = net.connect(`\\\\.\\pipe\\${pipe}`)
 await new Promise((r) => socket.once('connect', r))
 let buffer = ''
 const waiting = new Map(); const events = []
@@ -116,17 +116,14 @@ if (modsList.ok) {
 // ---- updates: a local server stands in for GitHub ----
 {
     const http = await import('node:http')
-    // Windows reads latest.yml and an .exe, Linux latest-linux.yml and a .tar.gz (engine/src/handlers/update.js)
-    const EXT = process.platform === 'win32' ? '.exe' : '.tar.gz'
-    const CHANNEL = process.platform === 'win32' ? '/latest.yml' : '/latest-linux.yml'
-    const yml = (version) => `version: ${version}\nfiles:\n  - url: Empi-Launcher-setup-${version}${EXT}\n    sha512: abc123==\n    size: 123456\npath: Empi-Launcher-setup-${version}${EXT}\nsha512: abc123==\nreleaseDate: '2026-09-18T00:00:00.000Z'\n`
+    const yml = (version) => `version: ${version}\nfiles:\n  - url: Empi-Launcher-setup-${version}.exe\n    sha512: abc123==\n    size: 123456\npath: Empi-Launcher-setup-${version}.exe\nsha512: abc123==\nreleaseDate: '2026-09-18T00:00:00.000Z'\n`
     let served = '99.0.0'
-    const server = http.createServer((req, res) => { if (req.url.endsWith(CHANNEL) && served) { res.end(yml(served)) } else { res.statusCode = 404; res.end() } })
+    const server = http.createServer((req, res) => { if (req.url.endsWith('/latest.yml') && served) { res.end(yml(served)) } else { res.statusCode = 404; res.end() } })
     await new Promise((r) => server.listen(0, '127.0.0.1', r))
     const url = `http://127.0.0.1:${server.address().port}`
     const updater = await startUpdateEngine(url)
     const newer = await updater.call('update.check')
-    check('update.check offers a newer version', newer.ok && newer.result.available === true && newer.result.version === '99.0.0' && newer.result.installer.endsWith(EXT) && newer.result.size === 123456, JSON.stringify(newer.result))
+    check('update.check offers a newer version', newer.ok && newer.result.available === true && newer.result.version === '99.0.0' && newer.result.installer.endsWith('.exe') && newer.result.size === 123456, JSON.stringify(newer.result))
     served = '0.0.0-alpha'   // the test engine reports 0.0.0-test, which is newer
     const older = await updater.call('update.check')
     check('update.check does not offer an older version', older.ok && older.result.available === false, JSON.stringify(older.result))

@@ -13,7 +13,6 @@
     "dist": "electron-builder build",
     "dist:win": "npm run dist -- -w",
     "dist:mac": "npm run dist -- -m",
-    "dist:linux": "npm run dist -- -l",
     "release:win": "electron-builder build -w --publish always",
     "lint": "eslint .",
     "postinstall": "patch-package"
