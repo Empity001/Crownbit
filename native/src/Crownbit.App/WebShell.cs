@@ -153,7 +153,7 @@ internal sealed class WebShell : Window
         Js("cbFallo", new { texto = r.Text });
     }
 
-    private void EnviarAjustes() { if (L.Config is { } c) Js("cbJuego", c.Settings); }
+    private void EnviarAjustes() { if (L.Config is { } c) Js("cbAjustes", c.Settings); }
 
     private void Jugadores()
     {

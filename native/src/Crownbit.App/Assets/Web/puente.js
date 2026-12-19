@@ -191,7 +191,7 @@ window.cbMandoSteam = d => { window.__famSteam = d && d.fam; };
     if ((k === 'gameWidth' || k === 'gameHeight') && !(+v >= 100)) return;
     nativo({ t: 'ajuste', k, v: k === 'gameWidth' || k === 'gameHeight' ? +v : v });
   };
-  window.cbJuego = d => JUEGOS.forEach(j => Object.entries(CAMPOS).forEach(([k, c]) => { if (d[k] !== undefined && d[k] !== null) cfg(j.id)[c] = typeof d[k] === 'number' ? String(d[k]) : d[k]; }));
+  window.cbAjustes = d => JUEGOS.forEach(j => Object.entries(CAMPOS).forEach(([k, c]) => { if (d[k] !== undefined && d[k] !== null) cfg(j.id)[c] = typeof d[k] === 'number' ? String(d[k]) : d[k]; }));
   window.__jugadores = {};
   window.cbJugadores = d => { window.__jugadores[d.id] = d.texto; };
   const libre = () => !dialogo && !pantallaLauncher && !carga && !vistaDesc;
