@@ -266,7 +266,7 @@ internal sealed class WebShell : Window
         _ = TraerAlFrenteAsync();
         _bandeja?.Hide();
         Js("cbVolver", true);
-        EnviarAjustes();
+        EnviarJuego();
     }
 
     private async Task Intentar(Func<Task> accion)
@@ -287,7 +287,7 @@ internal sealed class WebShell : Window
     {
         var antes = (_ocupado, _corriendo);
         (_ocupado, _corriendo) = (L.Game.Busy, L.Game.Running);
-        EnviarAjustes();
+        EnviarJuego();
         if (_ocupado) return;
         if (antes._ocupado && L.SelectedId is { } id) await Intentar(() => EnviarVersionAsync(id));
         if (_corriendo && !antes._corriendo)
