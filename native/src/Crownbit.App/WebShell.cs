@@ -34,6 +34,9 @@ internal sealed class WebShell : Window
         Background = System.Windows.Media.Brushes.Transparent;
         Width = 1280; Height = 760; WindowStartupLocation = WindowStartupLocation.CenterScreen; WindowState = WindowState.Maximized;
         Opacity = 0; // until the page says it has painted its first frame
+        var carga = new VentanaCarga();   // meanwhile, something on screen
+        _carga = carga; carga.Show();
+        Closed += (_, _) => _carga?.Close();
         _web.DefaultBackgroundColor = System.Drawing.Color.Transparent;
         StateChanged += (_, _) => { if (WindowState != WindowState.Minimized) Js("cbVentana", WindowState == WindowState.Maximized); };
         Closing += AlCerrar;
@@ -66,7 +69,7 @@ internal sealed class WebShell : Window
             L.Notice += Avisar;
             L.Failure += f => Avisar($"{f.Title}: {f.Message}");
             L.GameChanged += AlCambiarJuego;
-            L.Changed += () => Js("cbCuentas", Cuentas());
+            L.Changed += () => { Js("cbCuentas", Cuentas()); _ = Intentar(CarasAsync); };
             L.JavaNeeded += async _ =>
             {
                 if (MessageBox.Show(this, "Este modpack necesita Java. ¿Lo instalo?", "Crownbit", MessageBoxButton.YesNo) == MessageBoxResult.Yes) await L.InstallJavaAsync();
@@ -96,8 +99,96 @@ internal sealed class WebShell : Window
         Close();
     }
 
+    private bool _yaBuscada, _instalando;
+
+    private Services.SteamMando? _steam;
+
+    private void ConectarSteam()
+    {
+        if (_steam is not null || Environment.GetEnvironmentVariable("CROWNBIT_DEMO") == "1") return;
+        _steam = new Services.SteamMando();
+        if (!_steam.Iniciar()) return;   // no Steam: the page reads the pad by itself
+        var reloj = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        reloj.Tick += (_, _) => Js("cbMandoSteam", new { fam = _steam.Familia() });
+        reloj.Start();
+        Closed += (_, _) => { reloj.Stop(); _steam.Dispose(); };
+    }
+
+    private async Task BuscarAlArrancarAsync()
+    {
+        if (_yaBuscada || Environment.GetEnvironmentVariable("CROWNBIT_DEMO") == "1") return;
+        _yaBuscada = true;
+        await Task.Delay(3000);   // let the entrance finish
+        L.NoticesChanged += () => _ = Intentar(AvisosAsync);
+        L.GameCrashed += fin => Dispatcher.BeginInvoke(() => _ = Intentar(FalloAsync));
+        L.Changed += () => Jugadores();
+        var cada = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+        cada.Tick += (_, _) => _ = L.RefreshStatusAsync();
+        cada.Start();
+        Closed += (_, _) => cada.Stop();
+        EnviarAjustes();
+        _ = L.RefreshStatusAsync();
+        var reloj = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
+        reloj.Tick += (_, _) => _ = Intentar(() => L.RefreshNoticesAsync());
+        reloj.Start();
+        Closed += (_, _) => reloj.Stop();
+        await L.RefreshNoticesAsync();
+        if (await L.CheckUpdateAsync() && L.Update?.Current?.EndsWith("native-dev") != true) OfrecerActualizacion(pedida: false);   // a test build would install the published one over the real app
+    }
+
+    /// <summary>Maintenance (global and per modpack) and the minimum version, as the engine reads them from avisos.json.</summary>
+    private async Task AvisosAsync()
+    {
+        Js("cbAvisos", await L.Client.CallAsync<JsonElement>("notices.get"));
+        if (L.ActiveNotices.FirstOrDefault() is { } n) Js("cbAvisoSuelto", new { id = n.Id, titulo = n.Title, texto = n.Summary });
+    }
+
+    private Services.ReportePendiente? _reporte;
+
+    private async Task FalloAsync()
+    {
+        var r = await L.BuildReportAsync(L.SelectedId, forSupport: true);
+        _reporte = new(r.Text, r.Code);
+        Show(); Activate();
+        Js("cbFallo", new { texto = r.Text });
+    }
+
+    private void EnviarAjustes() { if (L.Config is { } c) Js("cbJuego", c.Settings); }
+
+    private void Jugadores()
+    {
+        if (L.Status is not { } s || L.SelectedId is not { } id) return;
+        Js("cbJugadores", new { id, texto = !s.Online ? "Servidor apagado" : s.Players is { } p ? $"{p.Online} de {p.Max}" : "En línea" });
+    }
+
+    private void OfrecerActualizacion(bool pedida)
+    {
+        if (L.Update is not { } u || L.Game.Running || L.Game.Busy) return;
+        Js("cbNueva", new { v = u.Version, actual = u.Current, pedida });
+    }
+
+    private async Task InstalarActualizacionAsync()
+    {
+        if (_instalando) return;
+        _instalando = true;
+        void Avance(long r, long t) => Dispatcher.BeginInvoke(() => Js("cbActProg", new { r, t }));
+        L.UpdateProgress += Avance;
+        var ok = false;
+        try
+        {
+            ok = await L.InstallUpdateAsync();
+            Js("cbActFin", new { ok });
+            if (ok) { await Task.Delay(1500); _cerrar = true; Close(); }
+        }
+        catch (Exception ex) { App.Log("actualizar", ex); Js("cbActFin", new { ok = false }); }
+        finally { L.UpdateProgress -= Avance; _instalando = false; }
+    }
+
+    private VentanaCarga? _carga;
+
     private void Mostrar()
     {
+        _carga?.Close(); _carga = null;
         if (Opacity == 1) return;
         Opacity = 1;
         _ = TraerAlFrenteAsync();
@@ -175,7 +266,7 @@ internal sealed class WebShell : Window
         _ = TraerAlFrenteAsync();
         _bandeja?.Hide();
         Js("cbVolver", true);
-        EnviarJuego();
+        EnviarAjustes();
     }
 
     private async Task Intentar(Func<Task> accion)
@@ -196,7 +287,7 @@ internal sealed class WebShell : Window
     {
         var antes = (_ocupado, _corriendo);
         (_ocupado, _corriendo) = (L.Game.Busy, L.Game.Running);
-        EnviarJuego();
+        EnviarAjustes();
         if (_ocupado) return;
         if (antes._ocupado && L.SelectedId is { } id) await Intentar(() => EnviarVersionAsync(id));
         if (_corriendo && !antes._corriendo)
@@ -228,6 +319,30 @@ internal sealed class WebShell : Window
     private void Js(string funcion, object dato) => _ = _web.CoreWebView2?.ExecuteScriptAsync($"window.{funcion} && window.{funcion}({JsonSerializer.Serialize(dato)})");
     private void Avisar(string texto) => Js("cbAviso", texto);
 
+    private static readonly System.Net.Http.HttpClient Mojang = new() { Timeout = TimeSpan.FromSeconds(15) };
+    private readonly Dictionary<string, string> _pieles = [];   // account name -> its skin as a data URI
+
+    /// <summary>The real skin of each Microsoft account, asked to Mojang once per run; without it the sample face stays.</summary>
+    private async Task CarasAsync()
+    {
+        foreach (var c in (L.Config?.Accounts.Accounts ?? []).Where(c => c.Type == "microsoft").ToList())
+        {
+            if (_pieles.ContainsKey(c.DisplayName)) continue;
+            try
+            {
+                using var perfil = JsonDocument.Parse(await Mojang.GetStringAsync("https://sessionserver.mojang.com/session/minecraft/profile/" + c.Uuid.Replace("-", "")));
+                var b64 = perfil.RootElement.GetProperty("properties")[0].GetProperty("value").GetString()!;
+                using var texturas = JsonDocument.Parse(Convert.FromBase64String(b64));
+                var url = new Uri(texturas.RootElement.GetProperty("textures").GetProperty("SKIN").GetProperty("url").GetString()!);
+                if (url.Host != "textures.minecraft.net") continue;
+                var png = await Mojang.GetByteArrayAsync("https://textures.minecraft.net" + url.AbsolutePath);
+                _pieles[c.DisplayName] = "data:image/png;base64," + Convert.ToBase64String(png);
+            }
+            catch (Exception) { /* offline or no skin of their own */ }
+        }
+        Js("cbCaras", _pieles);
+    }
+
     private static object Cuentas() => new
     {
         cuenta = L.Account?.DisplayName,
@@ -244,7 +359,7 @@ internal sealed class WebShell : Window
         }
         switch (S("t"))
         {
-            case "listo": _paginaLista = true; Mostrar(); break;
+            case "listo": _paginaLista = true; Mostrar(); _ = Intentar(BuscarAlArrancarAsync); _ = Intentar(CarasAsync); ConectarSteam(); break;
             case "cerrar": Cerrar(); break;
             case "min": WindowState = WindowState.Minimized; break;
             case "arrastrar":
@@ -263,10 +378,52 @@ internal sealed class WebShell : Window
                 }
                 else WindowState = WindowState.Maximized;
                 break;
+            case "ajuste":
+            {
+                var k = S("k");
+                if (k is not ("gameWidth" or "gameHeight" or "fullscreen" or "autoConnect" or "launchDetached")) break;
+                await L.Client.CallAsync("config.set", new { key = k, value = m.GetProperty("v") });
+                await L.RefreshConfigAsync();
+                break;
+            }
+            case "leido": await L.MarkNoticeAsync(S("id"), "closed"); break;
+            case "reporte":
+            {
+                if (_reporte is not { } r) break;
+                try { await L.SendReportAsync(r.Texto, r.Codigo, null); Avisar("Reporte enviado. ¡Gracias!"); }
+                catch (Exception ex) { App.Log("reporte", ex); Clipboard.SetText(r.Texto); Avisar("No se pudo enviar. Copié el reporte para que lo mandes tú."); }
+                break;
+            }
+            case "offline":
+            {
+                if (await L.UseOfflineAsync(S("nombre")) is { } motivo) { Avisar(motivo); break; }
+                if (S("piel") is { Length: > 0 } piel)
+                {
+                    var vista = await L.FetchSkinAsync(piel);
+                    if (await L.ApplySkinAsync(vista.Id) is { } error) Avisar(error);
+                }
+                Js("cbCuentas", Cuentas());
+                break;
+            }
+            case "elegirJava":
+            {
+                var dialogo = new Microsoft.Win32.OpenFileDialog { Filter = "Java (javaw.exe; java.exe)|javaw.exe;java.exe", Title = "Elige tu Java" };
+                if (dialogo.ShowDialog(this) != true) break;
+                var id = Conocido(S("id"));
+                await L.Client.CallAsync("settings.java.set", new { serverId = id, javaExecutable = dialogo.FileName });
+                await EnviarJavaAsync(id);
+                break;
+            }
             case "jugar":
                 // "Jugar" while it runs would stop the game: only the panel's own button does that
                 if (L.Game.Running || L.Game.Busy) break;
                 await Elegir();
+                var acceso = L.Access(L.SelectedId);
+                if (Services.Launcher.BlocksPlaying(acceso))
+                {
+                    Avisar(acceso.Message ?? acceso.State switch { "upcoming" => "Este modpack todavía no se estrena.", "retired" => "Este modpack ya se retiró.", "maintenance" => "Está en mantenimiento.", _ => "Necesitas actualizar Crownbit." });
+                    break;
+                }
                 await L.PrimaryActionAsync();
                 break;
             case "parar": await L.Client.CallAsync("game.stop"); break;
@@ -310,8 +467,10 @@ internal sealed class WebShell : Window
             {
                 var ok = await L.CheckUpdateAsync();
                 Js("cbAct", new { ok, v = L.Update?.Version });
+                OfrecerActualizacion(pedida: true);
                 break;
             }
+            case "instalarAct": await InstalarActualizacionAsync(); break;
             case "cuenta": await L.UseAccountAsync(S("id")); break;
             case "anadir": await L.LoginAsync(); Js("cbCuentas", Cuentas()); break;
             case "salir": await L.SignOutAsync(); Js("cbCuentas", Cuentas()); break;

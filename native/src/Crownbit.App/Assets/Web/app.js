@@ -1760,7 +1760,10 @@ const HOJAS = {
       h('div', { class: 'versiones' }, filas.length ? filas : h('p', { class: 'tenue' }, 'No hay ninguna cuenta. Añade una para jugar.'), alta),
       h('div', { class: 'ajuste' }, h('div', { class: 'der' },
         boton({ onclick: () => { estado.nuevaCuenta = true; pintarAjustes(); const i = panelEl.querySelector('.env input'); i && i.focus(); } }, 'Añadir cuenta'),
-        estado.cuenta && boton({ onclick: () => { avisar(`Sesión de ${estado.cuenta} cerrada`); estado.cuentas = estado.cuentas.filter(n => n !== estado.cuenta); estado.cuenta = estado.cuentas[0] || null; SON.cerrar(); pintarCab(); pintarAjustes(); refrescarEstados(); } }, 'Cerrar sesión')))
+        REAL && boton({ onclick: () => window.dialogoSinConexion() }, 'Jugar sin conexión'),
+        estado.cuenta && boton({ onclick: () => dialogoNuevo('Cerrar sesión', h('p', {}, `¿Cerrar la sesión de ${estado.cuenta}?`), h('div', { class: 'dialogo-botones' },
+          boton({ class: 'peligro', onclick: () => { cerrarDialogo(); avisar(`Sesión de ${estado.cuenta} cerrada`); estado.cuentas = estado.cuentas.filter(n => n !== estado.cuenta); estado.cuenta = estado.cuentas[0] || null; SON.cerrar(); pintarCab(); pintarAjustes(); refrescarEstados(); } }, 'Cerrar sesión'),
+          boton({ onclick: () => cerrarDialogo() }, 'Cancelar'))) }, 'Cerrar sesión')))
     ];
   },
   juego(j) {
@@ -1777,11 +1780,12 @@ const HOJAS = {
     } }, ico('ui/reparar', 'ico2'), 'Verificar y reparar');
     return [
       ajuste('Resolución', 'Ancho por alto de la ventana del juego',
-        entradaTexto(c.ancho, 'Ancho', (v, i) => c.ancho = i.value = v.replace(/\D/g, ''), 'corto', { inputmode: 'numeric', maxlength: '4' }), h('span', {}, '×'),
-        entradaTexto(c.alto, 'Alto', (v, i) => c.alto = i.value = v.replace(/\D/g, ''), 'corto', { inputmode: 'numeric', maxlength: '4' })),
-      ajuste('Pantalla completa', null, interruptor(c.completa, 'Pantalla completa', v => c.completa = v)),
-      ajuste('Conectar al servidor', 'Entra directamente al servidor del modpack', interruptor(c.conectar, 'Conectar al servidor', v => c.conectar = v)),
-      ajuste('Separar el juego de Crownbit', 'El juego sigue abierto aunque cierres Crownbit', interruptor(c.separar, 'Separar el juego de Crownbit', v => c.separar = v)),
+        entradaTexto(c.ancho, 'Ancho', (v, i) => { c.ancho = i.value = v.replace(/\D/g, ''); window.ajusteJuego?.('gameWidth', c.ancho); }, 'corto', { inputmode: 'numeric', maxlength: '4' }), h('span', {}, '×'),
+        entradaTexto(c.alto, 'Alto', (v, i) => { c.alto = i.value = v.replace(/\D/g, ''); window.ajusteJuego?.('gameHeight', c.alto); }, 'corto', { inputmode: 'numeric', maxlength: '4' })),
+      ajuste('Pantalla completa', null, interruptor(c.completa, 'Pantalla completa', v => { c.completa = v; window.ajusteJuego?.('fullscreen', v); })),
+      ajuste('Conectar al servidor', 'Entra directamente al servidor del modpack', interruptor(c.conectar, 'Conectar al servidor', v => { c.conectar = v; window.ajusteJuego?.('autoConnect', v); })),
+      ajuste('Separar el juego de Crownbit', 'El juego sigue abierto aunque cierres Crownbit', interruptor(c.separar, 'Separar el juego de Crownbit', v => { c.separar = v; window.ajusteJuego?.('launchDetached', v); })),
+      ...(window.__jugadores?.[j.id] ? [ajuste('Jugadores conectados', 'En el servidor ahora', h('span', { class: 'mono' }, window.__jugadores[j.id]))] : []),
       ajuste('Verificar y reparar', res, prog, ver),
       ajuste('Carpeta de la instancia', h('span', { class: 'des mono' }, rutaInstancia(j)), boton({ onclick: () => abrirCarpeta(rutaInstancia(j)) }, ico('ui/carpeta', 'ico2'), 'Abrir')),
       ajuste('Capturas', REAL ? `${version(j).capturas || 0} capturas` : '24 capturas', boton({ onclick: () => abrirCarpeta(rutaInstancia(j) + '\\screenshots') }, 'Abrir carpeta')),
@@ -1797,8 +1801,9 @@ const HOJAS = {
     const vid = version(j).id;
     if (REAL && c.cargado !== vid) { c.cargado = vid; nativo({ t: 'java', id: vid }); }
     const buscarJ = h('input', { type: 'file', hidden: true });
+    if (REAL) buscarJ.click = () => nativo({ t: 'elegirJava', id: vid });
     buscarJ.addEventListener('change', () => { if (buscarJ.files[0]) { c.java = 'Personalizado: ' + buscarJ.files[0].name; SON.ok(); pintarAjustes(); } });
-    if (!javaHay(j)) return [ajuste(`Java ${javaDe(j)}`, `${j.nombre} lo necesita y no está instalado`, boton({ id: 'b-buscar-java', onclick: () => MANDO.modo === 'mando' ? MANDO.elegirJava(buscarJ) : buscarJ.click() }, pix('lupa'), 'Buscar'), buscarJ)];
+    if (!javaHay(j)) return [ajuste(`Java ${javaDe(j)}`, `${j.nombre} lo necesita y no está instalado`, boton({ id: 'b-buscar-java', onclick: () => !REAL && MANDO.modo === 'mando' ? MANDO.elegirJava(buscarJ) : buscarJ.click() }, pix('lupa'), 'Buscar'), buscarJ)];
     const gb = v => v.toLocaleString('es-ES', { minimumFractionDigits: 1 }) + ' GB';
     const valor = h('span', { class: 'mono' }, gb(c.memoria));
     const segs = Array.from({ length: 30 }, () => h('i'));
@@ -2587,9 +2592,9 @@ function flipReloj(mover, antes) {
     if (dx) anim(e, [{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: 240, easing: E.llega });
   });
 }
-function avisoLauncher() {
+function avisoLauncher(v) {
   if (LAUNCHER.nueva) { avisar('La actualización ya está en la cabecera'); return; }
-  LAUNCHER.nueva = '4.1.0';
+  LAUNCHER.nueva = typeof v === 'string' ? v : '4.1.0';
   const reloj = $('#cab .reloj'); if (!reloj) return;
   /* FLIP: la hora y la fecha se desplazan a la izquierda lo que ocupa el icono nuevo */
   const mover = [...reloj.children], antes = mover.map(e => e.getBoundingClientRect().left);
@@ -2708,6 +2713,22 @@ function actualizarLauncher() {
       }, 440);
     }, 1500); /* 1500 + 240 + 200 = 1940 ms: «Reiniciando» dura menos de 2 s */
   };
+  if (window.chrome && window.chrome.webview) { /* en la app: avance real de la descarga */
+    paso.textContent = 'Comprobando archivos';
+    window.cbActProg = d => {
+      if (pantallaLauncher !== L || !d.t) return;
+      p = Math.min(1, d.r / d.t); trazo.style.strokeDashoffset = 1000 * (1 - p); pct.textContent = Math.floor(p * 100) + ' %';
+      paso.textContent = `Descargando ${Math.round(d.r / 1048576)} de ${Math.round(d.t / 1048576)} MB`;
+    };
+    window.cbActFin = d => {
+      if (pantallaLauncher !== L) return;
+      if (d.ok) { p = 1; trazo.style.strokeDashoffset = 0; pct.textContent = '100 %'; SON.ok(); estadoT.textContent = 'Reiniciando'; paso.textContent = 'Se abrirá de nuevo en un momento'; return; }
+      quitarVistaYa(); volverUI(); reanudarDescargas();
+      avisar('No se pudo actualizar Crownbit. Prueba más tarde.');
+      if (LAUNCHER.obligatoria) launcherObligatorio();
+    };
+    nativo({ t: 'instalarAct' }); return;
+  }
   L.t = setTimeout(avanzar, 400);
 }
 

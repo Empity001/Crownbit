@@ -10,7 +10,7 @@ const MANDO = (() => {
   const raiz = document.documentElement;
   const ayudas = $('#ayudas'), tecladoEl = $('#teclado');
 
-  let modo = 'puntero', fam = 'generico', raf = 0, tAntes = 0, avisadoMapeo = false;
+  let modo = 'puntero', fam = 'xbox', raf = 0, tAntes = 0, avisadoMapeo = false;
   let previos = [], nav = { dir: null, n: 0, sig: 0, mudo: false }, stickDir = null, rep = {}, restoScroll = 0, desplazado = null;
   let clave = '', tCambio = -1e4, ctxAntes = '', memo = null, pend = null, pintado = '';
   let antesVentana = null, origenCarga = null, marcada = null;
@@ -21,7 +21,8 @@ const MANDO = (() => {
     const s = String(id || '').toLowerCase();
     if (/054c|dualsense|dualshock|playstation|wireless controller/.test(s) && !/xbox|045e/.test(s)) return 'ps';
     if (/045e|xbox|xinput|x-box/.test(s)) return 'xbox';
-    return 'generico';
+    if (/057e|nintendo|pro controller|joy-con/.test(s)) return 'switch';
+    return 'xbox'; /* desconocido: como Xbox, igual que Windows */
   }
   const mandos = () => [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(g => g && g.connected);
   const foco = () => document.activeElement;
@@ -542,8 +543,8 @@ const MANDO = (() => {
   });
 
   /* ---------- barra de ayudas (§4) ---------- */
-  const PILDORAS = { xbox: { 4: 'LB', 5: 'RB', 6: 'LT', 7: 'RT', 10: 'LS' }, ps: { 4: 'L1', 5: 'R1', 6: 'L2', 7: 'R2', 8: 'Create', 9: 'Options', 10: 'L3' }, generico: { 4: 'L1', 5: 'R1', 6: 'L2', 7: 'R2', 10: 'L3' } };
-  const CARAS_G = { xbox: ['g_a', 'g_b', 'g_x', 'g_y'], ps: ['g_cruz', 'g_circulo', 'g_cuadro', 'g_triangulo'], generico: ['g_sur', 'g_este', 'g_oeste', 'g_norte'] };
+  const PILDORAS = { xbox: { 4: 'LB', 5: 'RB', 6: 'LT', 7: 'RT', 10: 'LS' }, ps: { 4: 'L1', 5: 'R1', 6: 'L2', 7: 'R2', 8: 'Create', 9: 'Options', 10: 'L3' }, generico: { 4: 'L1', 5: 'R1', 6: 'L2', 7: 'R2', 10: 'L3' }, switch: { 4: 'L', 5: 'R', 6: 'ZL', 7: 'ZR', 8: '−', 9: '+', 10: 'LS' } };
+  const CARAS_G = { xbox: ['g_a', 'g_b', 'g_x', 'g_y'], ps: ['g_cruz', 'g_circulo', 'g_cuadro', 'g_triangulo'], generico: ['g_sur', 'g_este', 'g_oeste', 'g_norte'], switch: ['g_a', 'g_b', 'g_x', 'g_y'] };
   function icono(nombre) {
     const s = pix(nombre);
     s.style.width = s.style.height = 'calc(var(--ig) * 9)';
@@ -663,14 +664,15 @@ const MANDO = (() => {
     const dt = Math.min(.05, Math.max(0, (t - tAntes) / 1000)); tAntes = t;
     if (document.hidden || !document.hasFocus()) { reposo(); soltarMantener(); return; }
     const reciente = pads.reduce((a, b) => b.timestamp > a.timestamp ? b : a);
-    fam = familia(reciente.id);
+    fam = window.__famSteam || familia(reciente.id);   /* Steam disfraza el mando de Xbox: él sabe cuál es */
     const ahora = performance.now();
     vigilar(ahora);
 
     const abajo = [];
     for (let i = 0; i < 17; i++) {
       abajo[i] = pads.some(p => {
-        const b = p.buttons[i];
+        /* Nintendo tiene A a la derecha y X arriba: se cruzan para que cada botón haga lo que dice su letra */
+        const b = p.buttons[i < 4 && familia(p.id) === 'switch' ? i ^ 1 : i];
         if (!b) return false;
         return i === BOT.LT || i === BOT.RT ? b.value >= (previos[i] ? CFG.gatilloSuelta : CFG.gatillo) : b.pressed;
       });

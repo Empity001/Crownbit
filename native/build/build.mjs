@@ -189,7 +189,7 @@ async function main() {
         '-p:EmpiRelease=true',
         '-p:SatelliteResourceLanguages=en', '-nologo', '-v:minimal'], { env: { DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_NOLOGO: '1' } })
     // Same file name the classic launcher had, so shortcuts and taskbar pins made for it keep pointing at the launcher.
-    fs.renameSync(path.join(stage, 'Crownbit.App.exe'), path.join(stage, 'Empi Launcher.exe'))
+    fs.renameSync(path.join(stage, 'Crownbit.App.exe'), path.join(stage, 'Crownbit.exe'))
 
     step('Copiando el motor y los modulos del launcher')
     copyTree(path.join(repo, 'engine', 'src'), path.join(stage, 'engine', 'src'))

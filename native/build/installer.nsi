@@ -22,25 +22,28 @@ SetCompressorDictSize 32
 !ifndef APP_GUID
   !define APP_GUID "92d6aedd-bdac-570e-bceb-809ff607ae5b"
 !endif
-!define APP_NAME "Empi Launcher"
+!define APP_NAME "Crownbit"
+; The folder keeps its old name: upgrades land on top of the previous install and nothing gets orphaned.
+!define FOLDER_NAME "Empi Launcher"
 !ifndef SHORTCUT_NAME
+  !define OLD_SHORTCUT "Empi Launcher"
   !define SHORTCUT_NAME "${APP_NAME}"   ; tests build with another name so they never touch a real shortcut
 !endif
-!define APP_EXE "Empi Launcher.exe"
-!define UNINSTALL_EXE "Uninstall Empi Launcher.exe"
+!define APP_EXE "Crownbit.exe"
+!define UNINSTALL_EXE "Uninstall Crownbit.exe"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_GUID}"
 !define INSTALL_KEY "Software\${APP_GUID}"
 !ifndef FALLBACK_DIR
-  !define FALLBACK_DIR "$LOCALAPPDATA\Programs\${APP_NAME}"   ; where a folder this person cannot write to is swapped for (tests point it elsewhere)
+  !define FALLBACK_DIR "$LOCALAPPDATA\Programs\${FOLDER_NAME}"   ; where a folder this person cannot write to is swapped for (tests point it elsewhere)
 !endif
 
 Name "${APP_NAME}"
 OutFile "${OUTFILE}"
-InstallDir "$LOCALAPPDATA\Programs\${APP_NAME}"
+InstallDir "$LOCALAPPDATA\Programs\${FOLDER_NAME}"
 InstallDirRegKey HKCU "${INSTALL_KEY}" "InstallLocation"
 RequestExecutionLevel user
 ManifestDPIAware true
-BrandingText "Empi Launcher ${VERSION}"
+BrandingText "Crownbit ${VERSION}"
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
 
@@ -93,8 +96,8 @@ Var FellBack
 ; (Documents, Desktop) can never end up being it. Choosing "C:\Games" installs into "C:\Games\Empi Launcher".
 !macro EnsureAppFolder
   StrCpy $R8 $INSTDIR "" -14
-  ${If} $R8 != "\${APP_NAME}"
-    StrCpy $INSTDIR "$INSTDIR\${APP_NAME}"
+  ${If} $R8 != "\${FOLDER_NAME}"
+    StrCpy $INSTDIR "$INSTDIR\${FOLDER_NAME}"
   ${EndIf}
 !macroend
 
@@ -258,9 +261,21 @@ Section "Instalar"
       StrCpy $HadStart 1
     ${EndIf}
     SetShellVarContext current
+    !ifdef OLD_SHORTCUT
+      ${If} ${FileExists} "$DESKTOP\${OLD_SHORTCUT}.lnk"
+        StrCpy $HadDesktop 1
+      ${EndIf}
+      ${If} ${FileExists} "$SMPROGRAMS\${OLD_SHORTCUT}.lnk"
+        StrCpy $HadStart 1
+      ${EndIf}
+    !endif
   ${EndIf}
 
   Call RemovePrevious
+  !ifdef OLD_SHORTCUT
+    Delete "$DESKTOP\${OLD_SHORTCUT}.lnk"
+    Delete "$SMPROGRAMS\${OLD_SHORTCUT}.lnk"
+  !endif
 
   ; A copy that was not the registered one (a leftover folder, another location) still has to be stopped before its files are replaced.
   ${If} $INSTDIR != $OldDir
@@ -311,7 +326,7 @@ Section "Uninstall"
 
   ; Only ever delete a folder that is ours by name (see EnsureAppFolder). Data is elsewhere and stays.
   StrCpy $R8 $INSTDIR "" -14
-  ${If} $R8 != "\${APP_NAME}"
+  ${If} $R8 != "\${FOLDER_NAME}"
     MessageBox MB_OK|MB_ICONSTOP "La carpeta $INSTDIR no parece la de ${APP_NAME}; no se borra nada." /SD IDOK
     Abort
   ${EndIf}

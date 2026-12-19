@@ -115,3 +115,110 @@ if (window.chrome && window.chrome.webview) {
     window.chrome.webview.postMessage({ t: 'arrastrar' });
   }, true);
 }
+
+window.cbMandoSteam = d => { window.__famSteam = d && d.fam; };
+
+/* la cara real: cuadro 8x8 de la skin más su capa de sombrero */
+{
+  const caraEjemplo = caraDe;
+  window.__caras = {};
+  caraDe = (nombre, cls) => {
+    const lienzo = caraEjemplo(nombre, cls), piel = window.__caras[nombre];
+    if (piel) {
+      const img = new Image();
+      img.onload = () => {
+        const g = lienzo.getContext('2d');
+        g.clearRect(0, 0, 8, 8);
+        g.drawImage(img, 8, 8, 8, 8, 0, 0, 8, 8);
+        g.drawImage(img, 40, 8, 8, 8, 0, 0, 8, 8);
+      };
+      img.src = piel;
+    }
+    return lienzo;
+  };
+  window.cbCaras = d => {
+    if (JSON.stringify(d) === JSON.stringify(window.__caras)) return;
+    window.__caras = d;
+    cabProto();
+    if (estado.panel === 'ajustes') ajustesProto();
+  };
+}
+
+/* actualización de Crownbit y mantenimiento, con los datos reales */
+{
+  const z = n => String(n).padStart(2, '0');
+  const aMant = m => {
+    if (!m.until) return {};
+    if (!m.untilHasTime) return { fecha: String(m.until).slice(0, 10) };
+    const x = new Date(m.until);
+    return { fecha: `${x.getFullYear()}-${z(x.getMonth() + 1)}-${z(x.getDate())}`, hora: `${z(x.getHours())}:${z(x.getMinutes())}` };
+  };
+  let ofrecida = null;
+  window.cbNueva = d => {
+    if (d.actual) LAUNCHER.v = d.actual;
+    if (!LAUNCHER.nueva) avisoLauncher(d.v); else LAUNCHER.nueva = d.v;
+    if (ofrecida === d.v && !d.pedida) return;
+    ofrecida = d.v;
+    if (!pantallaLauncher && !dialogo && !carga && !vistaDesc) dialogoLauncher();
+  };
+  window.cbAvisos = d => {
+    const packs = d.packs || {};
+    JUEGOS.forEach(j => {
+      const m = packs[j.id] && packs[j.id].mantenimiento;
+      if (m) j.mant = { ...aMant(m), permitidos: m.allowed ? [estado.cuenta] : [] }; else delete j.mant;
+    });
+    JUEGOS.forEach(j => {
+      const a = packs[j.id] && packs[j.id].acceso, lista = a ? a.enLista : null;
+      j.whitelist = lista !== null && lista !== undefined; j.wl = lista ? [estado.cuenta] : [];
+    });
+    refrescarEstados(); pintarJugar(); relojMant();
+    if (d.mantenimientoGlobal) {
+      LAUNCHER.mant = aMant(d.mantenimientoGlobal);
+      if (!pantallaLauncher) pantallaMantGlobal(); else relojMant();
+    } else if (LAUNCHER.mant) levantarMantGlobal();
+    if (d.launcher && d.launcher.blocked && !pantallaLauncher) {
+      LAUNCHER.nueva = LAUNCHER.nueva || d.launcher.minVersion;
+      launcherObligatorio();
+    }
+  };
+}
+
+/* ajustes del juego, avisos sueltos, fallos y cuenta sin conexión */
+{
+  const CAMPOS = { gameWidth: 'ancho', gameHeight: 'alto', fullscreen: 'completa', autoConnect: 'conectar', launchDetached: 'separar' };
+  window.ajusteJuego = (k, v) => {
+    JUEGOS.forEach(j => cfg(j.id)[CAMPOS[k]] = v);
+    if ((k === 'gameWidth' || k === 'gameHeight') && !(+v >= 100)) return;
+    nativo({ t: 'ajuste', k, v: k === 'gameWidth' || k === 'gameHeight' ? +v : v });
+  };
+  window.cbJuego = d => JUEGOS.forEach(j => Object.entries(CAMPOS).forEach(([k, c]) => { if (d[k] !== undefined && d[k] !== null) cfg(j.id)[c] = typeof d[k] === 'number' ? String(d[k]) : d[k]; }));
+  window.__jugadores = {};
+  window.cbJugadores = d => { window.__jugadores[d.id] = d.texto; };
+  const libre = () => !dialogo && !pantallaLauncher && !carga && !vistaDesc;
+  const vistos = new Set();
+  window.cbAvisoSuelto = d => {
+    if (!libre() || vistos.has(d.id)) return;
+    vistos.add(d.id);
+    dialogoNuevo(d.titulo, ...(d.texto ? [h('p', {}, d.texto)] : []), h('div', { class: 'dialogo-botones' },
+      boton({ class: 'primario', onclick: () => { cerrarDialogo(); nativo({ t: 'leido', id: d.id }); } }, 'Entendido')));
+  };
+  window.cbFallo = d => {
+    cerrarDialogo();
+    dialogoNuevo('Minecraft se cerró con un error',
+      h('p', {}, 'Puedes enviar este reporte a soporte. Esto es todo lo que se enviaría:'),
+      h('pre', { style: 'max-height:40vh;overflow:auto;white-space:pre-wrap;font-size:12px;user-select:text' }, d.texto),
+      h('div', { class: 'dialogo-botones' },
+        boton({ class: 'primario', onclick: () => { cerrarDialogo(); nativo({ t: 'reporte' }); } }, 'Enviar a soporte'),
+        boton({ onclick: () => cerrarDialogo() }, 'No enviar')));
+  };
+  window.dialogoSinConexion = () => {
+    let nombre = '', piel = '';
+    dialogoNuevo('Jugar sin conexión',
+      h('p', {}, 'Nombre de 3 a 16 letras, números o guion bajo.'),
+      entradaTexto('', 'Nombre de jugador', v => nombre = v.trim(), '', { placeholder: 'Nombre de jugador', maxlength: '16' }),
+      entradaTexto('', 'Skin de NameMC', v => piel = v.trim(), '', { placeholder: 'Skin de NameMC (opcional)' }),
+      h('div', { class: 'dialogo-botones' },
+        boton({ class: 'primario', onclick: () => { if (!/^\w{3,16}$/.test(nombre)) { avisar('Usa de 3 a 16 letras, números o guion bajo'); return; } cerrarDialogo(); nativo({ t: 'offline', nombre, piel }); } }, 'Entrar'),
+        boton({ onclick: () => cerrarDialogo() }, 'Cancelar')));
+  };
+}
