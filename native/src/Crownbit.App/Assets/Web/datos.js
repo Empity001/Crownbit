@@ -80,13 +80,8 @@ const NOVEDADES = [
 ];
 
 const NOTAS = [
-  { v: '4.0.0', f: '18 dic 2026', t: 'Ahora somos Crownbit', l: ['Nuevo nombre y nueva corona. Tus modpacks, cuentas y ajustes siguen donde estaban.', 'Las marcas de whitelist y mantenimiento ahora salen en cada tarjeta.', 'Avisos y Novedades se juntaron en un solo lugar: Novedades.'] },
-  { v: '3.10.2', f: '12 dic 2026', t: 'Arranque más rápido', l: ['Abre antes en equipos con disco lento.', 'Corregido el conteo de mods al verificar archivos.'] },
-  { v: '3.10.1', f: '3 dic 2026', t: 'Arreglos de Java', l: ['Java 21 se instala aunque la ruta tenga acentos.', 'La memoria elegida se guarda por modpack.'] },
-  { v: '3.10.0', f: '22 nov 2026', t: 'Mods opcionales', l: ['Buscador y grupos en la lista de mods.', 'Las capturas se abren desde los ajustes de Juego.'] },
-  { v: '3.9.4', f: '4 nov 2026', t: 'Descargas', l: ['Las descargas cortadas siguen donde se quedaron.'] },
-  { v: '3.9.3', f: '20 oct 2026', t: 'Menos memoria', l: ['Usa menos memoria con muchos modpacks en Todos.'] },
-  { v: '3.9.2', f: '2 oct 2026', t: 'Arreglos de sonido', l: ['Los sonidos de la interfaz respetan el silencio al abrir.'] }
+  { v: '4.0.1', f: '19 dic 2026', t: 'Fondos y descargas', l: ['La descarga de un modpack vuelve a mostrar su animación y progreso.', 'Se ven el fondo y el banner de cada modpack.'] },
+  { v: '4.0.0', f: '18 dic 2026', t: 'Ahora somos Crownbit', l: ['Nuevo nombre y nueva corona. Tus modpacks, cuentas y ajustes siguen donde estaban.', 'Las marcas de whitelist y mantenimiento ahora salen en cada tarjeta.', 'Avisos y Novedades se juntaron en un solo lugar: Novedades.'] }
 ];
 
 const MODS = [

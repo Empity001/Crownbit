@@ -1900,9 +1900,8 @@ const HOJAS = {
       ajuste('Versión', res, buscar),
       h('div', { class: 'ajuste alto parche' }, h('span', { class: 'rot' }, `Último parche · ${NOTAS[0].v} · ${NOTAS[0].t}`), h('span', { class: 'des' }, NOTAS[0].f),
         h('ul', { class: 'notas' }, NOTAS[0].l.map(x => h('li', {}, x))), h('div', {}, boton({ id: 'b-notas', onclick: notasAnteriores }, 'Ver notas anteriores'))),
-      carpeta('Carpeta de juego e instancias', '%APPDATA%\\.crownbit\\instances'),
-      carpeta('Carpeta de la cuenta', '%APPDATA%\\.crownbit\\accounts'),
-      carpeta('Carpeta de configuración', '%APPDATA%\\.crownbit\\config')
+      carpeta('Carpeta de juego e instancias', window.__cb?.carpetas?.instancias || '%APPDATA%\\.crownbit\\instances'),
+      carpeta('Carpeta de cuentas y configuración', window.__cb?.carpetas?.datos || '%APPDATA%\\.crownbit\\config')
     ];
   },
   sonido() {

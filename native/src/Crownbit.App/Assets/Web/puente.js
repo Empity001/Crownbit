@@ -3,6 +3,7 @@ if (window.__cb) {
   const enviar = m => window.chrome.webview.postMessage(m);
   document.body.classList.add('real');
   document.querySelector('#mundo').append(document.querySelector('#entrada')); /* fuera del recorte de la entrada: la línea corre sobre el escritorio */
+  if (window.__cb.version) LAUNCHER.v = window.__cb.version;
   let cuentas = window.__cb.cuentas, actualCuenta = window.__cb.cuenta;
   const nombres = () => cuentas.map(c => c.nombre);
   const ponerCuentas = () => { estado.cuentas = nombres(); estado.cuenta = actualCuenta; };

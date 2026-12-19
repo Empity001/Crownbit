@@ -53,7 +53,7 @@ internal static class EngineLocator
     }
 
     /// <summary>The version the build stamped on this program (build.mjs passes it to dotnet publish); the source-control suffix is dropped.</summary>
-    private static string InstalledVersion()
+    internal static string InstalledVersion()
     {
         var text = System.Reflection.Assembly.GetEntryAssembly()?.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
             .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion;

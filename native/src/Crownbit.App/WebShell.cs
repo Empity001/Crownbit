@@ -555,6 +555,7 @@ internal sealed class WebShell : Window
             nivel = n.Severity == "critical" ? "critica" : n.Severity == "important" ? "importante" : "normal",
         }));
         var c = JsonSerializer.SerializeToElement(Cuentas());
-        return new { juegos, novedades = novedades.ToList(), cuenta = c.GetProperty("cuenta"), cuentas = c.GetProperty("cuentas") };
+        var carpetas = L.Config is { } dirs ? new { instancias = dirs.InstanceDirectory, datos = dirs.LauncherDirectory } : null;
+        return new { version = EngineLocator.InstalledVersion(), carpetas, juegos, novedades = novedades.ToList(), cuenta = c.GetProperty("cuenta"), cuentas = c.GetProperty("cuentas") };
     }
 }
