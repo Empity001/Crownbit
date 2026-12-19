@@ -1,91 +1,32 @@
-<p align="center"><img src="./app/assets/images/SealCircle.png" width="150px" height="150px" alt="EmpiLauncher"></p>
+<p align="center"><img src="./build/icon.png" width="128" height="128" alt="Crownbit"></p>
 
-<h1 align="center">EmpiLauncher</h1>
+<h1 align="center">Crownbit</h1>
 
-<p align="center">Unite a servidores modeados sin preocuparte por instalar Java, Forge u otros mods. Nosotros nos encargamos.</p>
+<p align="center">Entra a los servidores de la Empidad sin instalar Java ni mods a mano. Antes se llamaba Empi Launcher.</p>
 
-## Funciones
+## Descargar
 
-* Gestion de cuentas.
-  * Login con Microsoft (OAuth 2.0).
-  * Las credenciales nunca se guardan; se envian directo a Microsoft/Mojang.
-* Gestion eficiente de archivos.
-  * Recibi las actualizaciones del modpack apenas se publican.
-  * Los archivos se validan antes de iniciar; los corruptos o incorrectos se vuelven a descargar.
-* **Validacion automatica de Java.**
-  * Si tenes una version incompatible (o ninguna), el launcher instala la correcta por vos.
-* Panel de ajustes, incluido control de memoria/Java.
-* Actualizaciones automaticas del propio launcher.
-* Estado de los servicios de Mojang.
+Baja el instalador de la [última versión](https://github.com/Empity001/Crownbit/releases/latest): es el archivo `Empi-Launcher-setup-VERSION.exe`. Funciona en Windows de 64 bits.
 
-## Descargas
+Si ya tenías Empi Launcher, instálalo encima. Tus cuentas, mundos y ajustes se quedan donde estaban.
 
-Ultima version disponible en [GitHub Releases](https://github.com/Empity001/EmpiLauncher/releases).
+## Qué hace
 
-| Plataforma | Archivo |
-| ---------- | ------- |
-| Windows x64 | `Empi-Launcher-setup-VERSION.exe` |
+* Inicia sesión con tu cuenta de Microsoft. Tu contraseña se escribe solo en la página de Microsoft y el launcher no la guarda.
+* También puedes jugar sin conexión, con tu nombre y una skin de NameMC.
+* Instala y actualiza los modpacks, y repara los archivos dañados.
+* Instala el Java que haga falta.
+* Se maneja con ratón, teclado o mando (Switch, PlayStation y Xbox). Con Steam abierto puedes configurar el mando desde ahí.
+* Te avisa de novedades, mantenimientos y actualizaciones.
+* Si el juego se cierra con un error, puedes ver el reporte y decidir si lo envías a soporte.
 
-## Consola
+## Ayuda
 
-Para abrir la consola de desarrollo:
+* **No ves los modpacks:** tienes una versión vieja. Instala la última encima.
+* **El juego falla:** en Ajustes > Juego, usa «Verificar y reparar».
 
-```console
-ctrl + shift + i
-```
+## Créditos
 
-No pegues nada en la consola salvo que sepas exactamente que hace.
+Basado en [Helios Launcher](https://github.com/dscalzi/HeliosLauncher) de Daniel Scalzi. Consulta [LICENSE.txt](LICENSE.txt).
 
-## Desarrollo
-
-### Requisitos
-
-* [Node.js][nodejs] v22 o superior.
-
-**Clonar e instalar dependencias**
-
-```console
-> git clone https://github.com/Empity001/EmpiLauncher.git
-> cd EmpiLauncher
-> npm install
-```
-
-> No reutilices una carpeta `node_modules` de una version anterior. Corre
-> `npm install` despues de clonar; asi se instala tambien `sharp`, que arma la
-> cache animada de bajo consumo. Si no esta disponible, los fondos y banners
-> siguen funcionando como respaldo, pero sin la reduccion persistente de RAM.
-
-**Correr en modo desarrollo**
-
-```console
-> npm start
-```
-
-**Compilar el instalador**
-
-```console
-> npm run dist        # plataforma actual
-> npm run dist:win    # Windows x64
-```
-
-**Publicar un release (compila y sube directo a GitHub Releases)**
-
-```console
-> npm run release:win
-```
-
-### Notas de arquitectura
-
-* [`docs/distro.md`](docs/distro.md) explica el formato de `distribution.json`.
-* [`docs/MicrosoftAuth.md`](docs/MicrosoftAuth.md) explica como configurar el
-  login de Microsoft (Client ID de Azure).
-* [`docs/OPTIMIZACION.md`](docs/OPTIMIZACION.md) documenta las optimizaciones
-  de RAM/CPU ya implementadas (modo de ahorro automatico, decodificacion de
-  animaciones, etc.).
-
----
-
-Basado originalmente en [Helios Launcher](https://github.com/dscalzi/HeliosLauncher)
-(MIT License, ver [`LICENSE.txt`](LICENSE.txt)), reescrito y personalizado para EmpiLauncher.
-
-[nodejs]: https://nodejs.org/en/ 'Node.js'
+Crownbit no es un producto oficial de Minecraft ni está asociado con Mojang o Microsoft.

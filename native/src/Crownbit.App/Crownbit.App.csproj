@@ -43,4 +43,9 @@
     <Content Include="Vendor\Steam\steam_api64.dll"><Link>steam_api64.dll</Link><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="Vendor\Steam\LICENSE.txt"><Link>Steamworks.NET-LICENSE.txt</Link><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
   </ItemGroup>
+  <!-- sources of the art: not part of the app -->
+  <ItemGroup>
+    <Content Remove="Assets\Web\**\*.py;Assets\Web\**\*.bak;Assets\Web\assets\cursores\propuestas\**" />
+    <None Remove="Assets\Web\**\*.py;Assets\Web\**\*.bak;Assets\Web\assets\cursores\propuestas\**" />
+  </ItemGroup>
 </Project>

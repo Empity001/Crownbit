@@ -16,8 +16,8 @@ files:
   - '!{dist,.gitignore,.vscode,docs,dev-app-update.yml,.nvmrc,eslint.config.mjs}'
   - '!.github/**'
   - '!tools/**'
-  - '!{native,engine,patches,logs,.impeccable}/**'
-  - '!{PRODUCT.md,DESIGN.md,.impeccable}'
+  - '!{native,engine,patches,logs,.?*}/**'
+  - '!*.md'
 
 extraResources:
   - 'libraries'

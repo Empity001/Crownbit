@@ -5,7 +5,6 @@
 /logs/
 /engine/logs/
 /dist/
-/.impeccable/review/
 /native/**/bin/
 /native/**/obj/
 /native/**/publish/
@@ -15,8 +14,6 @@
 mempalace.yaml
 entities.json
 
-# Graphify (knowledge graph of the code, rebuilt on demand)
-graphify-out/
 
 # node.exe portable para el instalador (se descarga de nodejs.org)
 native/build/vendor/
