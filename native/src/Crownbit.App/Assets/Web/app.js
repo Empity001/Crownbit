@@ -949,7 +949,8 @@ function bannerDetalle(j) {
   banner.style.setProperty('--banner-tono', PALETAS[j.pal][1]);
   if (j.banner) {
     const imagen = h('img', { src: /^(https?|data|file):/.test(j.banner) ? j.banner : 'assets/' + j.banner, alt: '' });
-    imagen.onerror = () => imagen.remove();
+    imagen.onerror = () => { imagen.remove(); banner.classList.remove('con-imagen'); };
+    banner.classList.add('con-imagen');
     banner.prepend(imagen);
   }
   return banner;

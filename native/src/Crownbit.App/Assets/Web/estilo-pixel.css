@@ -345,3 +345,9 @@ html.pulsando, html.pulsando * { cursor: var(--cursor-agarrar) !important }
 .reloj .bt.tip .tip-ico { height: 100% }
 .reloj .bt.tip .tip-txt { color: var(--blanco) }
 @media (prefers-reduced-motion: reduce) { .tip { transition: none } }
+/* Con imagen, el banner se ve entero; el nombre queda solo para lectores de pantalla. */
+.banner-modpack.con-imagen { height: 150px; padding: 0 }
+.banner-modpack.con-imagen > img { z-index: 0; object-fit: contain }
+.banner-modpack.con-imagen::before { display: none }
+#detalle .banner-modpack.con-imagen h2 { position: absolute; opacity: 0 }
+.compacto .banner-modpack.con-imagen { height: 88px }
