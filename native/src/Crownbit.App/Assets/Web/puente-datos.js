@@ -3,7 +3,7 @@ if (window.__cb) {
   const c = window.__cb;
   const pals = Object.keys(PALETAS);
   JUEGOS.splice(0, JUEGOS.length, ...c.juegos.map((j, i) => ({
-    id: j.id, nombre: j.nombre, real: null, icono: j.icono, pal: pals[i % pals.length], emb: 'base_aventura_05', versiones: j.versiones /* mb, ruta y capturas vienen de la app */
+    id: j.id, nombre: j.nombre, real: null, icono: j.icono, banner: j.banner, pal: pals[i % pals.length], emb: 'base_aventura_05', versiones: j.versiones /* mb, ruta y capturas vienen de la app */
   })));
   try {
     const g = JSON.parse(localStorage.getItem('empi.pixel.v1')) || { favs: [], recientes: [] };

@@ -948,7 +948,7 @@ function bannerDetalle(j) {
   const banner = esc(h('div', { class: 'banner-modpack' }, titulo));
   banner.style.setProperty('--banner-tono', PALETAS[j.pal][1]);
   if (j.banner) {
-    const imagen = h('img', { src: 'assets/' + j.banner, alt: '' });
+    const imagen = h('img', { src: /^(https?|data|file):/.test(j.banner) ? j.banner : 'assets/' + j.banner, alt: '' });
     imagen.onerror = () => imagen.remove();
     banner.prepend(imagen);
   }

@@ -546,7 +546,7 @@ internal sealed class WebShell : Window
                     act = st is { Installed: true, NeedsUpdate: true } ? new { v = "v" + st.RemoteVersion, forzar = false, mb = 0 } : null,
                 });
             }
-            juegos.Add(new { id = p.Id, nombre = p.Name, icono = await ImagenAsync(p.Icon), versiones });
+            juegos.Add(new { id = p.Id, nombre = p.Name, icono = await ImagenAsync(p.Icon), banner = p.Visuals?.Banner?.Url, versiones });
         }
         try { await Datos.LeerAsync(); } catch (Exception ex) { App.Log("novedades", ex); }
         var novedades = Datos.Novedades.SelectMany(n => todos.Where(s => s.ProfileOf == null && (n.Targets.Contains("*") || n.Targets.Contains(s.Id))).Select(s => new
