@@ -556,7 +556,7 @@ const fondos = {};
 /* paisaje de ejemplo: hace de «fondo de la instancia» */
 function fondoDe(j) {
   if (!j || !j.fondo) return null;
-  if (typeof j.fondo === 'string') return 'assets/' + j.fondo;
+  if (typeof j.fondo === 'string') return /^(https?|data|file):/.test(j.fondo) ? j.fondo : 'assets/' + j.fondo;
   if (fondos[j.id]) return fondos[j.id];
   const c = document.createElement('canvas'); c.width = 192; c.height = 192;
   const g = c.getContext('2d'), r = mulberry(semilla(j.id + 'fondo')), pal = PALETAS[j.pal];
