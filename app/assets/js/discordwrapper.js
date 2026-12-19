@@ -124,7 +124,7 @@ function getLauncherImageText(settings){
     return settings?.launcherImageText
         || settings?.largeImageText
         || settings?.smallImageText
-        || 'Empi Launcher'
+        || 'Crownbit'
 }
 
 function getServerImage(server, settings){

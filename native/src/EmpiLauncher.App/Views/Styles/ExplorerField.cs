@@ -251,9 +251,9 @@ internal sealed class ExplorerField : StyleField
         {
             "Depurar" => ("debug", "Depurador", "No se pudo depurar la nostalgia. Vuelve a intentarlo en 2003.", "error"),
             "Instalar" => ("install", "Error", "No hay espacio suficiente para tantos recuerdos. Borra algunos y vuelve a intentarlo.", "error"),
-            "Sí" when ReferenceEquals(p.Img, _dialogs[0]) => ("stay", "Empi Launcher", "Buen intento. De aquí nadie se va sin jugar ;3", "info"),
+            "Sí" when ReferenceEquals(p.Img, _dialogs[0]) => ("stay", "Crownbit", "Buen intento. De aquí nadie se va sin jugar ;3", "info"),
             "Sí" when ReferenceEquals(p.Img, _dialogs[4]) => ("chest", "Buscar", "Búsqueda terminada: 0 cofres encontrados. Qué sospechoso...", "warn"),
-            "Aceptar" when ReferenceEquals(p.Img, _packDialog) => ("play", "Empi Launcher", "Este Aceptar es de adorno. El Jugar de verdad está aquí abajo ;3", "info"),
+            "Aceptar" when ReferenceEquals(p.Img, _packDialog) => ("play", "Crownbit", "Este Aceptar es de adorno. El Jugar de verdad está aquí abajo ;3", "info"),
             _ => null
         };
         if (reply is not { } r) return;
@@ -266,7 +266,7 @@ internal sealed class ExplorerField : StyleField
     {
         _dialogs =
         [
-            Dialog("Empi Launcher", "¿Seguro que quieres dejar de jugar?", ["Sí", "Sí"], "warn"),
+            Dialog("Crownbit", "¿Seguro que quieres dejar de jugar?", ["Sí", "Sí"], "warn"),
             Dialog("Aviso", "Este modpack se ve mejor con la ventana maximizada.", ["Aceptar"], "info"),
             Dialog("Error", "El mod \"nostalgia.jar\" dejó de responder.", ["Cerrar", "Depurar"], "error"),
             Dialog("Actualización crítica", "Hay una versión nueva de tus recuerdos. ¿Instalar ahora?", ["Más tarde", "Instalar"], "info"),
@@ -531,7 +531,7 @@ internal sealed class ExplorerField : StyleField
             return;
         }
         dc.DrawRoundedRectangle(B(Color.FromArgb(70, 0, 0, 0)), null, new Rect(box.X + 5, box.Y + 6, box.Width, box.Height), 7, 7);
-        Window(dc, box, l.Host?.Name ?? "Empi Launcher", 28);
+        Window(dc, box, l.Host?.Name ?? "Crownbit", 28);
     }
 
 

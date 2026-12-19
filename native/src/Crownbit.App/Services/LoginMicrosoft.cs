@@ -9,7 +9,7 @@ namespace Crownbit.App.Services;
 /// T3. Microsoft's sign-in page in a WebView2 window instead of the Electron helper: same URL and same redirect detection as
 /// engine/auth-helper/main.js. Only the redirect's query (a one-time code) goes to the engine; the password is typed by the player in
 /// Microsoft's own page and never passes through the launcher. The cookies live in their own profile folder, so "sign out" = delete it.
-/// If WebView2 cannot start (no runtime), callers fall back to the Electron helper (diseno.md: Electron stays for login until tested).
+/// If WebView2 cannot start (no runtime), callers fall back to the Electron helper.
 /// </summary>
 public static class LoginMicrosoft
 {

@@ -227,11 +227,11 @@ public partial class MainWindow : Window
         if (update == null) return;
         if (_l.Game.Running || _l.Game.Busy)
         {
-            ShowDialog($"Empi Launcher {update.Version}", "Hay versión nueva del launcher. Se instala en cuanto cierres Minecraft y no haya nada descargándose.", ("Entendido", null, true));
+            ShowDialog($"Crownbit {update.Version}", "Hay versión nueva del launcher. Se instala en cuanto cierres Minecraft y no haya nada descargándose.", ("Entendido", null, true));
             return;
         }
         var size = update.Size is > 0 ? $" (unos {Math.Max(1, update.Size.Value / 1048576)} MB)" : "";
-        ShowDialog($"Empi Launcher {update.Version}",
+        ShowDialog($"Crownbit {update.Version}",
             $"¡Salió versión nueva! Tú tienes la {update.Current}. Se baja{size}, la reviso y se instala solita: el launcher se cierra un momentito y se vuelve a abrir. Tus cuentas, mods y ajustes se quedan igualitos.",
             ("Más tarde", null, false),
             ("Actualizar ahora", () => _ = InstallUpdateAsync(update), true));
@@ -248,7 +248,7 @@ public partial class MainWindow : Window
             if (total > 0) SetWaitingProgress((double)got / total);
         }
         _l.UpdateProgress += Progress;
-        ShowWaiting("Actualizando Empi Launcher", $"Descargando la versión {update.Version}…", () => _ = _l.CancelUpdateAsync());
+        ShowWaiting("Actualizando Crownbit", $"Descargando la versión {update.Version}…", () => _ = _l.CancelUpdateAsync());
         try
         {
             if (await _l.InstallUpdateAsync())
@@ -986,7 +986,7 @@ public partial class MainWindow : Window
         else if (!IsVisible) _tray?.Show(TrayTip(), game.Running, !game.Busy);
     }
 
-    private string TrayTip() => _l.Game.Running ? $"Empi Launcher: {_l.Host?.Name} en marcha" : "Empi Launcher";
+    private string TrayTip() => _l.Game.Running ? $"Crownbit: {_l.Host?.Name} en marcha" : "Crownbit";
 
     private void HideToTray()
     {

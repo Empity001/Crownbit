@@ -150,7 +150,7 @@ waitingText = "Waiting for Microsoft.."
 continueButton = "CONTINUE"
 
 welcomeHeader = "WELCOME TO EMPI LAUNCHER"
-welcomeDescription = "Empi Launcher is your gateway to Empi_ty's worlds, projects and collabs in Minecraft. In the launcher, you'll find several pre-configured instances with everything you need to get started without any inconvenience. The launcher will handle installing, organizing, and updating all the modpacks so that all you have to do is choose the instance you want to play on."
+welcomeDescription = "Crownbit is your gateway to Empi_ty's worlds, projects and collabs in Minecraft. In the launcher, you'll find several pre-configured instances with everything you need to get started without any inconvenience. The launcher will handle installing, organizing, and updating all the modpacks so that all you have to do is choose the instance you want to play on."
 welcomeDescCTA = "You just need to trust. You're one click away."
 
 

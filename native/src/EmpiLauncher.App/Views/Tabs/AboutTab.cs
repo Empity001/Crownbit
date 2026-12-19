@@ -97,7 +97,7 @@ internal sealed class AboutTab : SettingsTab
     private FrameworkElement UpdatesSection(ConfigResult config)
     {
         var version = config.AppVersion is { Length: > 0 } v && !v.StartsWith("0.0.0") ? "versión " + v : "versión de desarrollo";
-        var section = Ui.Section("Versión y novedades", out var body, $"Empi Launcher, {version}.");
+        var section = Ui.Section("Versión y novedades", out var body, $"Crownbit, {version}.");
         var trail = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
         var status = Ui.Text("", "CaptionText");
         status.VerticalAlignment = VerticalAlignment.Center;

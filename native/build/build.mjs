@@ -1,10 +1,10 @@
-// Builds the native Empi Launcher installer, the same three files the classic build produced (installer, .blockmap, latest.yml),
+// Builds the Crownbit installer, the same three files the classic build produced (installer, .blockmap, latest.yml),
 // so the classic launcher's auto-update can pick it up and replace itself with this one.
 //
 //   node native/build/build.mjs [--version 3.0.0] [--out <folder>] [--stage-only] [--test-id <guid>] [--node <node.exe>] [--sin-electron]
 //
 // What goes into the installer (all under one folder, "stage"):
-//   Empi Launcher.exe + .NET      the WPF interface (self-contained: no runtime to install)
+//   Crownbit.exe + .NET           the WPF interface (self-contained: no runtime to install)
 //   engine/, app/assets/js/       the headless engine and the classic modules it reuses
 //   node_modules/                 only what those modules require (walked from their require() calls)
 //   runtime/node.exe              runs the engine. Copied from --node / EMPI_NODE_EXE, else the Node that runs this script.
@@ -170,7 +170,7 @@ function dependencyClosure(roots) {
 }
 
 async function main() {
-    console.log(`Empi Launcher ${version}  (native build)  ->  ${out}`)
+    console.log(`Crownbit ${version}  (native build)  ->  ${out}`)
 
     step('Preparando la carpeta de trabajo')
     fs.rmSync(stage, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 })
@@ -181,7 +181,7 @@ async function main() {
 
     step('Compilando la interfaz WPF (autocontenida)')
     const dotnet = findDotnet()
-    // Crownbit 4.0.0 (diseno.md T11): the new interface; EmpiLauncher.App stays in the tree only as the reference until 4.0.0 is verified.
+    // the WPF interface, published self-contained
     const project = path.join(repo, 'native', 'src', 'Crownbit.App', 'Crownbit.App.csproj')
     await run(dotnet, ['publish', project, '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true', '-o', stage,
         `-p:Version=${version}`, `-p:InformationalVersion=${version}`, '-p:DebugType=none', '-p:DebugSymbols=false',

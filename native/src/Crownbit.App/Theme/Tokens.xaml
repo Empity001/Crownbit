@@ -1,4 +1,4 @@
-<!-- Crownbit's colours and type, taken from Docs/prototipos/consola-pixel (app.css, estilo-pixel.css). One look only (diseno.md, c).
+<!-- Crownbit's colours and type, taken from Docs/prototipos/consola-pixel (app.css, estilo-pixel.css). One look only.
      Sizes in art pixels live in Escala (P = screen pixels per art pixel); these are the colours and families. -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">

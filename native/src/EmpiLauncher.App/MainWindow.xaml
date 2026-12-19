@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="clr-namespace:EmpiLauncher.App.Views"
         xmlns:access="clr-namespace:EmpiLauncher.App.Views.Access"
-        Title="Empi Launcher" Width="1120" Height="700" MinWidth="940" MinHeight="620"
+        Title="Crownbit" Width="1120" Height="700" MinWidth="940" MinHeight="620"
         WindowStyle="None" ResizeMode="CanResize" WindowStartupLocation="CenterScreen"
         Background="{DynamicResource WellBrush}" Foreground="{DynamicResource PaperBrush}"
         FontFamily="{DynamicResource BodyFont}" FontSize="14" UseLayoutRounding="True" TextOptions.TextFormattingMode="Ideal">

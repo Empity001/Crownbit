@@ -1,10 +1,10 @@
-; Installer of the native Empi Launcher. Built by native/build/build.mjs, which passes:
+; Installer of the native Crownbit. Built by native/build/build.mjs, which passes:
 ;   /DVERSION  /DSTAGE (folder with everything to install)  /DOUTFILE  /DAPP_GUID  /DICON  /DESTIMATED_KB
 ;
 ; It is written to be started by the classic (Electron) launcher's auto-update as well as by a person:
 ;   electron-updater runs   <installer> --updated /S --force-run /D=<folder of the classic install>
 ; and what that has to achieve is: the classic launcher disappears, the native one takes its place (same folder, same
-; "Empi Launcher.exe" name, same shortcuts, same entry in Apps) and starts. Accounts, settings and game files live in the
+; "Crownbit.exe" name, same shortcuts, same entry in Apps) and starts. Accounts, settings and game files live in the
 ; user's data folders, not here, so removing the old program never touches them.
 ;
 ; The same protocol is what this installer's own uninstaller answers, so native -> native updates use the same path.

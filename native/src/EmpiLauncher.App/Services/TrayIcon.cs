@@ -68,7 +68,7 @@ internal sealed class TrayIcon : IDisposable
     private void ShowMenu()
     {
         var menu = CreatePopupMenu();
-        AppendMenu(menu, MF_STRING, IdOpen, "Abrir Empi Launcher");
+        AppendMenu(menu, MF_STRING, IdOpen, "Abrir Crownbit");
         AppendMenu(menu, MF_STRING | (_canStop ? 0u : MF_GRAYED), IdStop, "Detener Minecraft");
         AppendMenu(menu, MF_SEPARATOR, 0, null);
         AppendMenu(menu, MF_STRING | (_canExit ? 0u : MF_GRAYED), IdExit, "Salir");

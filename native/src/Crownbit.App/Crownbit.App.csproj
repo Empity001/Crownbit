@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Crownbit 4.0.0: the new interface (Docs/traspaso/diseno.md, T4). EmpiLauncher.App stays untouched as the reference. -->
+  <!-- Crownbit 4.0.0: the new interface. EmpiLauncher.App stays untouched as the reference. -->
   <ItemGroup>
     <ProjectReference Include="..\EmpiLauncher.Ipc\EmpiLauncher.Ipc.csproj" />
     <Resource Include="Assets\Fonts\*.ttf" />

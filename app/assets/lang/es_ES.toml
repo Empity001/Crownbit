@@ -150,7 +150,7 @@ waitingText = "Esperando a Microsoft..."
 continueButton = "CONTINUAR"
 
 welcomeHeader = "BIENVENIDO A EMPI LAUNCHER"
-welcomeDescription = "Empi Launcher es la puerta de entrada a los mundos, proyectos y colaboraciones de Minecraft con Empi_ty. Aquí encontrarás versiones preparadas para distintas experiencias, con todo lo necesario para empezar sin complicaciones. El launcher se encargará de instalar, organizar y mantener actualizado cada modpack, para que tú solo tengas que elegir dónde quieres jugar."
+welcomeDescription = "Crownbit es la puerta de entrada a los mundos, proyectos y colaboraciones de Minecraft con Empi_ty. Aquí encontrarás versiones preparadas para distintas experiencias, con todo lo necesario para empezar sin complicaciones. El launcher se encargará de instalar, organizar y mantener actualizado cada modpack, para que tú solo tengas que elegir dónde quieres jugar."
 welcomeDescCTA = "Solo falta que confíes. Estás a un clic."
 
 [js.discord]

@@ -452,10 +452,10 @@ function createTray(){
         return
     }
     tray = new Tray(getPlatformIcon('SealCircle'))
-    tray.setToolTip('Empi Launcher')
+    tray.setToolTip('Crownbit')
     tray.setContextMenu(Menu.buildFromTemplate([
         {
-            label: 'Abrir Empi Launcher',
+            label: 'Abrir Crownbit',
             click: showMainWindow
         },
         {

@@ -9,7 +9,7 @@ public enum Boton { X, Y, LB, RB, LT, RT, Menu }
 /// <summary>
 /// What every screen (and every overlay) answers to. Keyboard and controller arrive here the same way: MainWindow turns keys into these
 /// calls, Services/Mando turns the pad into the same calls (T9). The active overlay gets them first, then the current screen.
-/// Rules (diseno.md, T9): a ←/→ control only changes its value while Editando is true (A/Enter starts editing, A/Enter confirms,
+/// Rules: a ←/→ control only changes its value while Editando is true (A/Enter starts editing, A/Enter confirms,
 /// B/Esc cancels and restores). B/Esc goes back one step, never straight to the Home.
 /// </summary>
 public interface INavegable

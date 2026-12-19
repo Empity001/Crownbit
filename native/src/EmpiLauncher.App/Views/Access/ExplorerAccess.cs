@@ -349,7 +349,7 @@ internal static class ExplorerAccess
     {
         Grey(s);
         var text = s.Say.Until is { } u ? $"El servidor está en mantenimiento.\nVuelve {s.Say.Sentence(u)}." : "El servidor está en mantenimiento.\nVuelve pronto.";
-        var win = Window("Empi Launcher", Message(Icon("warn"), text), 250, ["Aceptar"]);
+        var win = Window("Crownbit", Message(Icon("warn"), text), 250, ["Aceptar"]);
         s.Add(win.Root, s.Cx - 125, s.P.Y - 118, 40);
         var x = Xf.Of(win.Root);
         s.Anim(220, t => { win.Root.Opacity = t; x.S = Lerp(0.6, 1, t); }, 0, Ease.CssOut);

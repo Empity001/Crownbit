@@ -58,7 +58,7 @@ async function startSkinServer(player) {
         const route = url.pathname
         if (req.method === 'GET' && route === '/') {
             return json(res, 200, {
-                meta: { serverName: 'Empi Launcher (skin local)', implementationName: 'empi-launcher', implementationVersion: '1', 'feature.no_mojang_namespace': true },
+                meta: { serverName: 'Crownbit (skin local)', implementationName: 'empi-launcher', implementationVersion: '1', 'feature.no_mojang_namespace': true },
                 skinDomains: ['127.0.0.1'],
                 signaturePublickey: pem
             })

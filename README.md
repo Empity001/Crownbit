@@ -2,13 +2,13 @@
 
 <h1 align="center">Crownbit</h1>
 
-<p align="center">Entra a los servidores de la Empidad sin instalar Java ni mods a mano. Antes se llamaba Empi Launcher.</p>
+<p align="center">Entra a los servidores de la Empidad sin instalar Java ni mods a mano.</p>
 
 ## Descargar
 
 Baja el instalador de la [última versión](https://github.com/Empity001/Crownbit/releases/latest): es el archivo `Empi-Launcher-setup-VERSION.exe`. Funciona en Windows de 64 bits.
 
-Si ya tenías Empi Launcher, instálalo encima. Tus cuentas, mundos y ajustes se quedan donde estaban.
+Si ya tenías la versión anterior, instálalo encima. Tus cuentas, mundos y ajustes se quedan donde estaban.
 
 ## Qué hace
 

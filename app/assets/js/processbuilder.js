@@ -419,7 +419,7 @@ class ProcessBuilder {
 
         return [
             '-Dempi.launcher=true',
-            `-Dempi.launcher.name=${clean('Empi Launcher')}`,
+            `-Dempi.launcher.name=${clean('Crownbit')}`,
             `-Dempi.launcher.version=${clean(this.launcherVersion)}`,
             `-Dempi.launcher.session=${clean(this.empiLaunchSession)}`,
             `-Dempi.pack.id=${clean(rawServer.id)}`,
@@ -454,7 +454,7 @@ class ProcessBuilder {
 
         // Java Arguments
         if(process.platform === 'darwin'){
-            args.push('-Xdock:name=Empi Launcher')
+            args.push('-Xdock:name=Crownbit')
             args.push('-Xdock:icon=' + path.join(__dirname, '..', 'images', 'minecraft.icns'))
         }
         args.push('-Xmx' + ConfigManager.getMaxRAM(this.server.rawServer.id))
@@ -507,7 +507,7 @@ class ProcessBuilder {
 
         // Java Arguments
         if(process.platform === 'darwin'){
-            args.push('-Xdock:name=Empi Launcher')
+            args.push('-Xdock:name=Crownbit')
             args.push('-Xdock:icon=' + path.join(__dirname, '..', 'images', 'minecraft.icns'))
         }
         args.push('-Xmx' + ConfigManager.getMaxRAM(this.server.rawServer.id))
