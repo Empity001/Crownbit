@@ -16,6 +16,7 @@ const profiles = require('./lib/profiles')
 const appearance = require('./lib/appearance')
 const gh = require('./lib/gh')
 const notices = require('./lib/notices')
+const whitelist = require('./lib/whitelist')
 const verify = require('./lib/verify')
 const importzip = require('./lib/importzip')
 const { capture, runInJob, killTree } = require('./lib/exec')
@@ -252,6 +253,9 @@ route('GET', '/api/notices', () => notices.describe(config.load()))
 route('POST', '/api/notices', async ({ req }) => notices.saveNotice(config.load(), null, await readJson(req)))
 route('POST', '/api/notices/access', async ({ req }) => notices.saveAccess(await readJson(req)))
 route('GET', '/api/notices/uuid', ({ query }) => notices.lookupUuid(query.get('name')))
+route('GET', '/api/whitelist/:pack', ({ params }) => whitelist.view(config.load(), params.pack))
+route('POST', '/api/whitelist/:pack', async ({ req, params }) => whitelist.add(params.pack, (await readJson(req)).name))
+route('DELETE', '/api/whitelist/:pack/:uuid', ({ params }) => whitelist.remove(params.pack, params.uuid))
 route('POST', '/api/notices/check-links', async () => notices.checkLinks())
 route('POST', '/api/notices/:id', async ({ req, params }) => notices.saveNotice(config.load(), params.id, await readJson(req)))
 route('DELETE', '/api/notices/:id', ({ params }) => notices.deleteNotice(params.id))
@@ -259,9 +263,9 @@ route('POST', '/api/notices/:id/image', ({ req, params }) => notices.saveImage(p
 route('POST', '/api/notices/:id/asset', ({ req, params }) => notices.saveAsset(params.id, req))
 route('POST', '/api/jobs/publish-notices', async ({ req }) => {
     const body = await readJson(req)
-    return { jobId: startJob('Publicar avisos', (log, step) => notices.publish(config.load(), body, log, step)).id }
+    return { jobId: startJob('Publicar novedades', (log, step) => notices.publish(config.load(), body, log, step)).id }
 })
-route('POST', '/api/jobs/undo-notices', () => ({ jobId: startJob('Deshacer la última publicación de avisos', (log, step) => notices.undoLast(config.load(), log, step)).id }))
+route('POST', '/api/jobs/undo-notices', () => ({ jobId: startJob('Deshacer la última publicación', (log, step) => notices.undoLast(config.load(), log, step)).id }))
 route('POST', '/api/jobs/verify', () => ({ jobId: startJob('Verificar publicación', (log, step) => verify.verify(config.load(), log, step)).id }))
 route('POST', '/api/jobs/compile-launcher', async ({ req }) => {
     const body = await readJson(req)
@@ -422,7 +426,7 @@ process.on('uncaughtException', (err) => {
 
 function listen() {
     server.listen(PORT, HOST, () => {
-        console.log(`Empi Publisher: http://localhost:${PORT}  (se cierra solo al cerrar la pagina)`)
+        console.log(`Crownbit Publisher: http://localhost:${PORT}  (se cierra solo al cerrar la pagina)`)
         scheduleExit(120000)
         openBrowser()
     })

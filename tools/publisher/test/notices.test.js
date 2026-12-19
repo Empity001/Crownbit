@@ -12,6 +12,7 @@ const { Readable } = require('stream')
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'publisher-avisos-home-'))
 process.env.EMPI_PUBLISHER_HOME = home   // before anything loads lib/config.js
 const notices = require('../lib/notices')
+require('../lib/gh').latestTag = async () => 'v9.0.0'   // never ask GitHub from a test
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
 const WEBP = Buffer.concat([Buffer.from('RIFF'), Buffer.from([4, 0, 0, 0]), Buffer.from('WEBPVP8 ')])
@@ -145,4 +146,58 @@ test('the support service is checked like the launcher checks it, and it reaches
     assert.deepStrictEqual(notices.problems(doc), [], 'the launcher accepts the file with it')
     const cleared = notices.saveAccess({ launcher: { support: { service: '', key: '', email: '' } } })
     assert.ok(!('support' in cleared.launcher), 'emptying the fields removes it')
+})
+
+const pageFor = (n, ext) => `avisos/${n.id}-${n.pageHash}.${ext}`
+const engine = require('../../../engine/src/lib/notices.js')
+
+test('a text "novedad" carries its page, and the launcher reads it', async () => {
+    const made = notices.saveNotice(config, null, { kind: 'novedad', title: 'Ya salió', published: true, date: '2026-12-17', time: '20:30', version: 'v1.4', body: '- *uno*\n- dos' })
+    await notices.saveImage(made.id, stream(WEBP))
+    const { doc } = notices.buildDoc(notices.readState(), pageFor)
+    const out = doc.notices.find((n) => n.id === made.id)
+    assert.ok(out.page && out.pageHash)
+    assert.deepStrictEqual([out.kind, out.body, out.date, out.time, out.version, out.summary], ['novedad', '- *uno*\n- dos', '2026-12-17', '20:30', 'v1.4', '• uno • dos'])
+    assert.strictEqual(out.publishedAt, new Date('2026-12-17T20:30').toISOString())
+    assert.deepStrictEqual(notices.problems(doc), [])
+    const seen = engine.sanitize(doc).notices.find((n) => n.id === made.id)
+    assert.ok(seen.page, 'the page still goes out for 3.10.x')
+    notices.deleteNotice(made.id)
+})
+
+test('a wrong date or time is refused with a sentence', () => {
+    assert.throws(() => notices.saveNotice(config, null, { kind: 'novedad', title: 'x', date: '17/12/2026' }), /fecha de la novedad/)
+    assert.throws(() => notices.saveNotice(config, null, { kind: 'novedad', title: 'x', date: '2026-02-31' }), /fecha de la novedad/)
+    assert.throws(() => notices.saveNotice(config, null, { kind: 'novedad', title: 'x', time: '8pm' }), /20:30/)
+    assert.throws(() => notices.saveNotice(config, null, { kind: 'novedad', title: ' ' }), /La novedad necesita un título/)
+})
+
+test('a "novedad" has one destination and does not expire', () => {
+    const made = notices.saveNotice(config, null, { kind: 'novedad', title: 'x', targets: ['*'], startsAt: '2030-01-01T00:00:00Z', expiresAt: '2030-01-02T00:00:00Z' })
+    assert.deepStrictEqual([made.targets, made.startsAt, made.expiresAt, made.button], [['*'], null, null, null])
+    notices.deleteNotice(made.id)
+})
+
+test('maintenance of the whole launcher goes out, the launcher reads it, and nothing else is lost', () => {
+    notices.saveAccess({ launcher: { minVersion: '4.0.0', support: { email: 'a@b.com' } }, modpacks: { P: { maintenance: { active: true, until: '2030-01-01T06:00:00Z', untilHasTime: false, allow: [] } } } })
+    notices.saveAccess({ launcher: { maintenance: { active: true, until: '2030-01-01T06:00:00Z', untilHasTime: false } } })
+    let { doc } = notices.buildDoc(notices.readState(), pageFor)
+    assert.deepStrictEqual(doc.launcher.maintenance, { active: true, until: '2030-01-01T06:00:00.000Z', untilHasTime: false })
+    assert.strictEqual(doc.launcher.minVersion, '4.0.0', 'what the request does not mention stays')
+    assert.ok(doc.launcher.support && doc.modpacks.P.maintenance, 'and so do the support service and the modpacks')
+    assert.strictEqual(doc.modpacks.P.maintenance.untilHasTime, false)
+    assert.deepStrictEqual(notices.problems(doc), [])
+    const seen = engine.sanitize(doc)
+    assert.ok(seen.launcher.maintenance)
+    assert.strictEqual(seen.launcher.minVersion, '4.0.0')
+    assert.strictEqual(Date.parse(seen.modpacks.P.maintenance.until), Date.parse('2030-01-01T06:00:00Z'))
+    notices.saveAccess({ launcher: { maintenance: { active: false }, minVersion: '' } });
+    ({ doc } = notices.buildDoc(notices.readState(), pageFor))
+    assert.ok(!('maintenance' in doc.launcher) && !('minVersion' in doc.launcher))
+})
+
+test('a modpack with only a whitelist is not a problem', () => {
+    const doc = { version: 1, launcher: {}, notices: [], modpacks: { W: { whitelist: { v: 1, hashes: ['a'.repeat(64)] } } } }
+    assert.deepStrictEqual(notices.problems(doc), [])
+    assert.ok(engine.sanitize(doc).modpacks.W.whitelist)
 })

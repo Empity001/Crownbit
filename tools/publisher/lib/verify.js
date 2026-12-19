@@ -72,11 +72,11 @@ async function verify(config, log, step, { fetchImpl = fetch, sleep } = {}) {
     step('Lo que está guardado en tu PC')
     let pushedAt = 0
     if (!fs.existsSync(repo) || !(await git.isRepo(repo))) {
-        mark('bad', `Todavía no existe la carpeta de EmpiPacks en tu PC (${repo}).`)
+        mark('bad', `Todavía no existe la carpeta de Crownpacks en tu PC (${repo}).`)
     } else {
         try { await git.online(repo, ['fetch', 'origin', '--quiet'], () => {}) } catch (err) { mark('wait', `No pude preguntarle a GitHub qué hay subido: ${err.message}`) }
         const unpushed = await git.unpushedCount(repo)
-        if (unpushed > 0) mark('bad', `Hay ${unpushed} cambio(s) guardados en tu PC que todavía no están en GitHub. Pulsa «Enviar» o «Publicar avisos» otra vez.`)
+        if (unpushed > 0) mark('bad', `Hay ${unpushed} cambio(s) guardados en tu PC que todavía no están en GitHub. Pulsa «Enviar» o «Publicar cambios» otra vez.`)
         else mark('ok', 'Todo lo guardado ya está subido a GitHub.')
         const pending = (await git.changes(repo)).length
         if (pending > 0) mark('wait', `Hay ${pending} archivo(s) compilados sin enviar (no se ven todavía; pulsa «Enviar» en Modpacks cuando quieras).`)

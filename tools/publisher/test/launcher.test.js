@@ -34,7 +34,7 @@ test('a native build is found by the dashed name latest.yml promises', () => {
     assert.ok(build.exe.endsWith('Empi-Launcher-setup-3.0.0.exe'))
 })
 
-test('a classic build (spaces locally, dashes in latest.yml) is still found', () => {
+test('an installer with spaces locally and dashes in latest.yml is still found', () => {
     const { config, dist } = makeRepo()
     fs.writeFileSync(path.join(dist, 'Empi Launcher-setup-2.6.3.exe'), 'installer')
     fs.writeFileSync(path.join(dist, 'Empi Launcher-setup-2.6.3.exe.blockmap'), 'map')

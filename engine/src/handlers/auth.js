@@ -63,36 +63,48 @@ function register(handlers, state) {
         }
     }
 
-    handlers.set('auth.microsoft.login', async () => withHelper('login', async () => {
+    /** Microsoft answered (a query with a code or an error): exchange the code with the classic AuthManager and select the account. */
+    async function addWithQuery(query) {
         const { ConfigManager } = ensureCore(state)
-        emit('auth.progress', { stage: 'window' })
-        const result = await helperResult('login', { electron: state.electron, userDataDir: sessionDir(), clientId: AZURE_CLIENT_ID })
-        if (result.type !== 'result') throw new EngineError('cancelled', 'Cancelaste el inicio de sesión. Aquí te espero cuando quieras.')
-
         // Microsoft answered with an error instead of a code (usually a misconfigured app registration).
-        if (Object.prototype.hasOwnProperty.call(result.query, 'error')) {
-            const error = new EngineError('auth_failed', result.query.error_description || result.query.error)
-            error.title = result.query.error
+        if (Object.prototype.hasOwnProperty.call(query, 'error')) {
+            const error = new EngineError('auth_failed', query.error_description || query.error)
+            error.title = query.error
             throw error
         }
-
+        if (typeof query.code !== 'string' || !query.code) throw new EngineError('bad_request', 'code is required')
         emit('auth.progress', { stage: 'exchange' })
         try {
-            await authManager().addMicrosoftAccount(result.query.code)
+            await authManager().addMicrosoftAccount(query.code)
         } catch (err) {
             throw toEngineError(err)
         }
         // The account just added is the one that plays now, not an offline player chosen earlier.
         offline.setActive(ConfigManager.getLauncherDirectory(), false)
         return accountsView(ConfigManager)
+    }
+
+    handlers.set('auth.microsoft.login', async () => withHelper('login', async () => {
+        emit('auth.progress', { stage: 'window' })
+        const result = await helperResult('login', { electron: state.electron, userDataDir: sessionDir(), clientId: AZURE_CLIENT_ID })
+        if (result.type !== 'result') throw new EngineError('cancelled', 'Cancelaste el inicio de sesión. Aquí te espero cuando quieras.')
+        return addWithQuery(result.query)
     }))
+
+    /** Crownbit 4.0.0: the interface showed Microsoft's page itself (WebView2) and sends the redirect's query. No Electron involved. */
+    handlers.set('auth.microsoft.clientId', async () => ({ clientId: AZURE_CLIENT_ID }))
+    handlers.set('auth.addMicrosoft', async (query) => {
+        if (auth.busy) throw new EngineError('busy', 'the sign-in window is already open')
+        auth.busy = true
+        try { return await addWithQuery(query || {}) } finally { auth.busy = false }
+    })
 
     /**
      * Deletes a saved account (the sign-in screen's "Eliminar sesión"): Microsoft accounts clear the browser session in the helper window
      * first, like the classic launcher. The window is the player's to finish: signing out there and closing it themselves counts as done,
      * so the account does not stay in the launcher after they left Microsoft. Only the launcher's own Cancel button keeps it.
      */
-    handlers.set('account.remove', async ({ uuid }) => {
+    handlers.set('account.remove', async ({ uuid, sessionCleared }) => {
         const { ConfigManager } = ensureCore(state)
         const dir = ConfigManager.getLauncherDirectory()
         const saved = offline.read(dir)
@@ -104,12 +116,15 @@ function register(handlers, state) {
         const account = ConfigManager.getAuthAccount(uuid)
         if (!account) throw new EngineError('no_account', 'that account is not saved')
 
-        if (account.type === 'microsoft') {
+        // sessionCleared: the interface already deleted its own WebView2 profile (the Microsoft cookies), so no helper window.
+        if (account.type === 'microsoft' && !sessionCleared) {
             await withHelper('logout', async () => {
                 emit('auth.progress', { stage: 'logout' })
                 const result = await helperResult('logout', { electron: state.electron, userDataDir: sessionDir() })
                 if (result.type === 'cancelled' && result.explicit) throw new EngineError('cancelled', 'Cancelaste el cierre de sesión.')
             })
+        }
+        if (account.type === 'microsoft') {
             await authManager().removeMicrosoftAccount(uuid)
         } else {
             try { await authManager().removeMojangAccount(uuid) } catch (err) { throw toEngineError(err) }

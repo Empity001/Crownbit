@@ -172,7 +172,6 @@ function summarize(config, id, active = true) {
         packVersion: meta.meta.version,
         loader: loaderOf(meta),
         address: meta.meta.address,
-        mainServer: !!meta.meta.mainServer,
         whitelist: !!meta.meta.whitelist,
         profileLinks: meta.profiles && Array.isArray(meta.profiles.list) ? meta.profiles.list.filter((entry) => entry && typeof entry.pack === 'string').map((entry) => entry.pack) : [],
         counts: { required: mods.required.length, optionalon: mods.optionalon.length, optionaloff: mods.optionaloff.length },
@@ -200,8 +199,7 @@ function listPacks(config) {
 
 /**
  * Deactivate (move to `hide`) or activate (move back to `servers`) a modpack. Nothing is deleted and nothing is lost: the
- * folder just changes place. The change reaches players with the next Compile and Send. There is always one main server,
- * so if the one being deactivated was it, the first remaining active pack is promoted and the caller is told.
+ * folder just changes place. The change reaches players with the next Compile and Send.
  */
 function setActive(config, id, active) {
     if (!id || id !== path.basename(id)) throw new Error(`No existe el modpack "${id}".`)
@@ -212,28 +210,10 @@ function setActive(config, id, active) {
     }
     if (fs.existsSync(to)) throw new Error(`Ya hay un modpack llamado "${id}" en ${active ? 'los activos' : 'los desactivados'}.`)
 
-    const wasMain = !active && !!(readJson(path.join(from, 'servermeta.json'), null)?.meta?.mainServer)
     fs.mkdirSync(path.dirname(to), { recursive: true })
     fs.renameSync(from, to)
 
-    let promoted = null
-    if (wasMain) {
-        // A deactivated pack must not stay "the main one": clear it, and hand the role to another active pack if there is one.
-        writeMainFlag(path.join(to, 'servermeta.json'), false)
-        const next = packsIn(serversDir(config), true, config)[0]
-        if (next) {
-            writeMainFlag(path.join(serversDir(config), next.id, 'servermeta.json'), true)
-            promoted = next.id
-        }
-    }
-    return { id, active, promoted }
-}
-
-function writeMainFlag(file, value) {
-    const data = readJson(file, null)
-    if (!data) return
-    data.meta.mainServer = value
-    writeJson(file, data)
+    return { id, active }
 }
 
 function getPack(config, id) {
@@ -285,14 +265,8 @@ function patchMeta(config, id, patch) {
     for (const key of ['name', 'description', 'version', 'address']) {
         if (typeof patch[key] === 'string') meta[key] = patch[key].trim()
     }
-    for (const key of ['mainServer', 'autoconnect', 'whitelist']) {
+    for (const key of ['autoconnect', 'whitelist']) {
         if (typeof patch[key] === 'boolean') meta[key] = patch[key]
-    }
-    // There is one main server: choosing this one takes the role from whichever had it.
-    if (patch.mainServer === true) {
-        for (const other of packsIn(serversDir(config), true, config)) {
-            if (other.id !== id && other.mainServer) writeMainFlag(path.join(serversDir(config), other.id, 'servermeta.json'), false)
-        }
     }
     if ('javaMajor' in patch) {
         // choosing another Java must not take the memory the author set with it

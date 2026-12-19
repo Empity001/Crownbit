@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Crownbit 4.0.0: the new interface (Docs/traspaso/diseno.md, T4). EmpiLauncher.App stays untouched as the reference. -->
+  <ItemGroup>
+    <ProjectReference Include="..\EmpiLauncher.Ipc\EmpiLauncher.Ipc.csproj" />
+    <Resource Include="Assets\Fonts\*.ttf" />
+    <Resource Include="Assets\Marca\*.png" />
+    <Resource Include="Assets\Ui\*.png" />
+    <!-- the prototype's sample covers, for CROWNBIT_DEMO=1 only -->
+    <Resource Include="Assets\Demo\*.png" Condition="'$(Configuration)' == 'Debug'" />
+    <Content Include="Assets\Web\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\Sonidos\*.wav" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>Crownbit.App</RootNamespace>
+    <ApplicationIcon>Assets\icon.ico</ApplicationIcon>
+    <AssemblyName>Crownbit.App</AssemblyName>
+    <Product>Crownbit</Product>
+    <AssemblyTitle>Crownbit</AssemblyTitle>
+    <!-- same memory tuning as EmpiLauncher.App (measured in native/prototypes/wpf) -->
+    <ServerGarbageCollector>false</ServerGarbageCollector>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
+    <!-- not InvariantGlobalization: WPF's text stack needs CultureInfo("en") -->
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(EmpiRelease)' == 'true'">
+    <DefineConstants>$(DefineConstants);EMPI_RELEASE</DefineConstants>
+  </PropertyGroup>
+
+</Project>

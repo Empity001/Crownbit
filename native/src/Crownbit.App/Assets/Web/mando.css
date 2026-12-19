@@ -1,0 +1,110 @@
+/* Control con mando (informes/diseno-mando.md). Todo lo visible aquí es solo de html.modo-mando, salvo el teclado y «mantener». */
+.modo-mando, .modo-mando * { cursor: none !important }
+
+/* marco de foco: anillo oscuro dentro y rosa fuera, esquinas rectas */
+.modo-mando :focus:not(.pieza):not(.bloque):not(.tarjeta-juego):not(input):not(textarea):not(#escenario):not(.item) {
+  box-shadow: 0 0 0 var(--p) #141116, 0 0 0 calc(var(--p) * 2) var(--rosa-luz);
+  animation: m-entra 80ms steps(1);
+}
+@keyframes m-entra { from { box-shadow: 0 0 0 var(--p) #141116, 0 0 0 calc(var(--p) * 3) var(--rosa-luz) } }
+.modo-mando .menu .item:focus { background: var(--b-reposo); box-shadow: inset 0 0 0 var(--p) var(--rosa-luz), inset 0 0 0 calc(var(--p) * 2) #141116 }
+/* piezas recortadas: el propio marco engorda y se pone rosa */
+.modo-mando .pieza:focus > .marco-pixel path,
+.modo-mando .mosaico.abierto:focus > .marco-pixel path,
+.modo-mando .bloque:focus .cara > .marco-pixel path,
+.modo-mando .tarjeta-juego:focus .cara > .marco-pixel path {
+  fill: var(--rosa-luz); stroke: var(--rosa-luz); stroke-width: calc(var(--p) * 2);
+}
+.modo-mando #jugar:focus > .marco-pixel path, .modo-mando .bt.primario:focus > .marco-pixel path { fill: var(--blanco); stroke: var(--blanco) }
+.modo-mando .foco:focus-within > .marco-pixel path { fill: var(--rosa-luz); stroke: var(--rosa-luz); stroke-width: calc(var(--p) * 2) }
+.modo-mando .tip.reloj:focus, .modo-mando .reloj .bt.tip:focus { width: calc(var(--tb) + var(--tw, 0px)) }
+
+/* el marco rosa es solo del foco. Lo «activo» (pestaña, pack, cuenta, mosaico abierto) va sin marco rosa: relleno hondo y barra lateral */
+.modo-mando :is(.bt.activo, .bt[aria-selected=true], .bt[aria-pressed=true], .mosaico.abierto):not(:focus) { --marco-normal: #8f7ca6 }
+.modo-mando :is(.bt.activo, .bt[aria-selected=true], .bt[aria-pressed=true]):not(:focus) > .marco-pixel path { stroke: none }
+.modo-mando .bt.primario:not(:focus) { --marco-normal: var(--rosa-hondo) }
+.modo-mando #jugar:not(:focus) { --marco-normal: var(--boton-sombra) }
+.modo-mando .centro:not(:focus) .cara { --marco-normal: var(--marco-alto) }
+html.modo-mando .bt:is(.activo, [aria-selected=true], [aria-pressed=true]):not(.mosaico) {
+  --boton-cara: #47374f; background: var(--boton-cara); color: var(--blanco);
+  box-shadow: inset calc(var(--p) * 3) 0 var(--blanco), inset 0 calc(var(--p) * 2) #82627e, inset 0 calc(var(--p) * -2) #2a2334;
+}
+
+/* marcas de la tarjeta enfocada: todas abiertas, apiladas para que no se tapen */
+.marcas-abiertas .marcas { flex-direction: column; align-items: flex-start }
+.marcas-abiertas .marcas .ranura { position: static; width: auto; height: auto; max-width: 100% }
+.marcas-abiertas .marcas .marca { position: static; width: auto; height: auto; max-width: 100%; overflow: visible; transition: none }
+.marcas-abiertas .marcas .marca .tip-txt { position: static; width: auto; visibility: visible; background: none; box-shadow: none; white-space: normal; padding: 0 calc(var(--p) * 3) 0 0; transition: none }
+.marcas-abiertas .marcas .marca .tip-txt span { line-height: calc(var(--p) * 5); overflow: visible }
+.marcas-abiertas .marcas .marca .l1 { line-height: calc(var(--p) * 7) }
+.marcas-abiertas .fav-marca.tip { width: calc(var(--tb) + var(--tw, 0px)); background: rgba(20, 17, 22, .86); transition: none }
+.marcas-abiertas:has(.fav-marca) .marcas { top: 48px }
+
+.modo-mando .compacto .mando > span, .modo-mando .vertical .mando > span { visibility: hidden }
+
+/* editando un valor (mando y teclado): marco blanco, fondo hondo y flechas pixel a los lados */
+.segmentos[role=slider] { position: relative }
+html body .segmentos[role=slider].editando { background: #47374f; box-shadow: 0 0 0 var(--p) #141116, 0 0 0 calc(var(--p) * 2) var(--blanco) !important; animation: none }
+.segmentos.editando::before, .segmentos.editando::after {
+  content: ""; position: absolute; top: 50%; margin-top: calc(var(--p) * -2.5); width: calc(var(--p) * 3); height: calc(var(--p) * 5);
+  background: var(--blanco); animation: m-flecha .8s steps(1) infinite;
+  clip-path: polygon(0 0, 33.34% 0, 33.34% 20%, 66.67% 20%, 66.67% 40%, 100% 40%, 100% 60%, 66.67% 60%, 66.67% 80%, 33.34% 80%, 33.34% 100%, 0 100%);
+}
+.segmentos.editando::after { left: calc(100% + var(--p) * 3) }
+.segmentos.editando::before { right: calc(100% + var(--p) * 3); transform: scaleX(-1) }
+@keyframes m-flecha { 50% { background: var(--rosa-luz) } }
+@media (prefers-reduced-motion: reduce) { .segmentos.editando::before, .segmentos.editando::after { animation: none } }
+
+/* barra de ayudas */
+#ayudas {
+  position: absolute; z-index: 16; right: 32px; bottom: 12px; height: calc(var(--p) * 8); padding: 0 calc(var(--p) * 3);
+  display: flex; flex-direction: row-reverse; align-items: center; gap: calc(var(--p) * 6); pointer-events: none;
+  background: rgba(20, 17, 22, .72); border: var(--p) solid #2a2430; white-space: nowrap;
+  font: 400 14px/1 var(--f-txt); color: var(--txt2); animation: m-funde 120ms steps(3);
+}
+.compacto #ayudas { right: 24px; bottom: 8px }
+#ayudas[hidden] { display: none }
+#ayudas .ayuda { display: flex; align-items: center; gap: calc(var(--p) * 2) }
+#ayudas .pix { fill: var(--blanco) }
+.pildora-boton {
+  display: inline-flex; align-items: center; height: calc(var(--ig) * 9); padding: 0 calc(var(--ig) * 2);
+  border: var(--ig) solid var(--blanco); color: var(--blanco); font: 400 calc(var(--ig) * 7)/1 var(--f-pix);
+}
+@keyframes m-funde { from { opacity: 0 } }
+
+/* mantener para cerrar: relleno en 8 bloques enteros */
+html body [data-mantener][data-mantener].manteniendo {
+  background-image: linear-gradient(90deg, var(--rosa) calc(var(--llenado) * 12.5%), transparent 0);
+}
+.modo-mando #ventana [data-mantener].manteniendo, html.modo-mando body [data-mantener][data-mantener].manteniendo {
+  background-image: linear-gradient(90deg, var(--rosa-hondo) calc(var(--llenado) * 12.5%), transparent 0);
+}
+#ayudas .sosten { position: relative }
+#ayudas .sosten::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: calc(var(--p) * -1); height: var(--p);
+  background: linear-gradient(90deg, var(--blanco) calc(var(--llenado, 0) * 12.5%), #6e6377 0);
+}
+.centro-carga .mantener-nota { font-size: var(--t-etq) }
+
+/* teclado en pantalla */
+#teclado {
+  position: absolute; z-index: 7; left: 50%; bottom: 56px; transform: translateX(-50%); display: flex; flex-direction: column; gap: calc(var(--p) * 3);
+  padding: calc(var(--p) * 4); background: var(--negro); box-shadow: 0 0 0 var(--p) var(--b-reposo), 0 var(--p) 0 var(--p) var(--sombra);
+}
+#teclado[hidden] { display: none }
+.compacto #teclado { bottom: 40px }
+#teclado .tira { display: flex; align-items: center; justify-content: flex-start; min-height: calc(var(--p) * 11); padding: 0 calc(var(--p) * 3); background: var(--sup); white-space: pre; overflow: hidden; max-width: calc(var(--p) * 138) }
+#teclado .cursor-bloque { display: inline-block; flex: none; width: calc(var(--p) * 2); height: calc(var(--p) * 5); background: var(--rosa) }
+#teclado .teclas { display: grid; grid-template-columns: repeat(10, calc(var(--p) * 12)); gap: calc(var(--p) * 2) }
+#teclado.numero .teclas { grid-template-columns: repeat(3, calc(var(--p) * 20)) }
+#teclado .tecla { min-height: 0; height: calc(var(--p) * 12); padding: 0 }
+#teclado .tecla.apagada { opacity: .35 }
+
+.java-op { justify-content: flex-start; text-align: left; white-space: normal; font-size: 14px }
+
+@media (prefers-reduced-motion: reduce) {
+  #ayudas, .modo-mando :focus { animation: none !important }
+}
+
+/* con Cerrar ya en rosa (foco de teclado), el relleno va en rosa hondo para que se vea */
+html body #ventana #v-cerrar.manteniendo:focus-visible { background-image: linear-gradient(90deg, var(--rosa-hondo) calc(var(--llenado) * 12.5%), transparent 0) }

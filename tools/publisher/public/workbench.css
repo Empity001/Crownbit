@@ -21,11 +21,11 @@
 }
 .rail .logo { width: 20px; height: 28px; margin-top: 4px; }
 .rail .tabs {
-    flex-direction: column; align-self: auto; width: 68px; height: auto; padding: 4px; gap: 2px; border-radius: 28px;
+    flex-direction: column; align-self: auto; width: 68px; height: auto; padding: 4px; gap: 2px; border-radius: 0;
 }
 .rail .tab {
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
-    width: 100%; padding: 13px 0 11px; border-radius: 24px;
+    width: 100%; padding: 13px 0 11px; border-radius: 0;
     font: 500 11px/1 var(--font-mono); letter-spacing: 0;
 }
 .rail .tab .i { width: 20px; height: 20px; }
@@ -46,7 +46,7 @@
 .crumb-pack { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
 .cmd-trigger {
     display: flex; align-items: center; gap: 10px; flex: 0 1 380px; height: 42px; padding: 0 8px 0 16px;
-    border-radius: 999px; border: 1px solid var(--hair); background: rgb(6 6 7 / .62); color: var(--text-3);
+    border-radius: 0; border: 1px solid var(--hair); background: rgb(6 6 7 / .62); color: var(--text-3);
     font: 500 13px/1 var(--font-mono); cursor: pointer; text-align: left;
     transition: border-color .2s var(--ease), color .2s var(--ease), transform .45s var(--spring);
 }
@@ -55,7 +55,7 @@
 .cmd-trigger .i { width: 16px; height: 16px; }
 .cmd-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 kbd {
-    display: inline-flex; align-items: center; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--hair);
+    display: inline-flex; align-items: center; padding: 4px 9px; border-radius: 0; border: 1px solid var(--hair);
     font: 500 11px/1 var(--font-mono); color: var(--text-3); background: rgb(255 255 255 / .04);
 }
 .health { margin-left: 0; }
@@ -70,8 +70,8 @@ main { padding: var(--gap) 24px 32px; }
 .list-module { padding: 18px 12px 12px; }
 .pack-search { width: calc(100% - 8px); margin: 0 4px 10px; min-height: 38px; padding-top: 8px; padding-bottom: 8px; font: 500 12.5px/1 var(--font-mono); }
 .pack-list { gap: 6px; max-height: calc(100vh - var(--top-h) - var(--gap) * 2 - 138px); overflow-y: auto; overflow-x: hidden; padding: 2px 4px 4px 2px; }
-.pack-card { padding: 11px 12px; border-radius: 20px; }
-.pack-card .pack-icon { width: 44px; height: 44px; border-radius: 14px; }
+.pack-card { padding: 11px 12px; border-radius: 0; }
+.pack-card .pack-icon { width: 44px; height: 44px; border-radius: 0; }
 .pack-card:hover { transform: none; background: var(--surface-2); }
 .pack-card.active:hover { background: var(--text); }
 .pack-card:active { transform: scale(.985); }
@@ -91,14 +91,14 @@ main { padding: var(--gap) 24px 32px; }
 .hero { padding: 22px 24px 22px; }
 .hero .pack-head { gap: 18px; }
 .hero .pack-head h1 { font-size: clamp(28px, 2.3vw, 38px); }
-.pack-head .icon-pick .pack-icon { width: 72px; height: 72px; border-radius: 20px; }
-.pack-head .icon-pick::after { border-radius: 20px; }
+.pack-head .icon-pick .pack-icon { width: 72px; height: 72px; border-radius: 0; }
+.pack-head .icon-pick::after { border-radius: 0; }
 
 .capsules { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 12px; margin-top: 20px; }
 .capsule {
     position: relative; isolation: isolate; overflow: hidden; min-width: 0; container-type: inline-size;
     display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; min-height: 168px; padding: 18px 20px 18px;
-    border-radius: var(--r-capsule); border: 1px solid var(--hair); background: var(--module);
+    border-radius: 0; border: 1px solid var(--hair); background: var(--module);
     transition: border-color .3s var(--ease-out), transform .5s var(--spring);
 }
 .capsule::before, .capsule::after {   /* the tone: halftone dots pooled in the lower-left corner, like the light inside a glass pill */
@@ -124,7 +124,7 @@ main { padding: var(--gap) 24px 32px; }
 .mods-total { font: 700 34px/1 var(--font-dot); font-variant-numeric: tabular-nums; }
 .dotgrid { display: grid; grid-template-columns: repeat(auto-fill, 9px); gap: 6px; align-content: start; justify-content: start; flex: 1; min-height: 48px; max-height: 118px; overflow: hidden; }
 .dotgrid i, .legend-key i {
-    display: block; width: 9px; height: 9px; border-radius: 50%; background: var(--text);
+    display: block; width: 9px; height: 9px; border-radius: 0; background: var(--text);
     transition: opacity .25s var(--ease), transform .4s var(--spring);
 }
 .dotgrid i.on, .legend-key i.on { background: rgb(241 239 232 / .5); }
@@ -135,7 +135,7 @@ html[data-motion=alive] .dotgrid i { animation: dot-in .55s var(--ease-out) back
 @keyframes dot-in { from { opacity: 0; transform: scale(.2); } }
 .legend { display: flex; flex-wrap: wrap; gap: 6px; }
 .legend-key {
-    display: inline-flex; align-items: center; gap: 8px; padding: 6px 11px 6px 10px; border-radius: 999px;
+    display: inline-flex; align-items: center; gap: 8px; padding: 6px 11px 6px 10px; border-radius: 0;
     border: 1px solid var(--hair); background: rgb(255 255 255 / .05); color: var(--text-2);
     font: 500 12px/1 var(--font-mono); cursor: pointer;
     transition: background .2s var(--ease), border-color .2s var(--ease), transform .45s var(--spring);
@@ -164,7 +164,7 @@ html[data-motion=alive] .dotgrid i { animation: dot-in .55s var(--ease-out) back
         position: sticky; top: calc(var(--top-h) + var(--gap)); left: auto; right: auto; bottom: auto; z-index: 1;
         width: auto; margin: 0; min-height: 0; max-height: calc(100vh - var(--top-h) - var(--gap) * 2); overflow: auto;
         display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 20px;
-        padding: 22px 22px 24px; border-radius: 26px; isolation: isolate;
+        padding: 22px 22px 24px; border-radius: 0; isolation: isolate;
         background: var(--module);
         box-shadow: inset 0 1px 0 rgb(255 255 255 / .05), 0 24px 40px -28px rgb(0 0 0 / .85);
     }
@@ -198,7 +198,7 @@ html[data-motion=alive] .dotgrid i { animation: dot-in .55s var(--ease-out) back
 /* ------------------------------------------------------------ the command palette (Ctrl K) */
 dialog.cmd {
     width: min(640px, 92vw); max-height: 68vh; margin: 12vh auto auto; padding: 0; overflow: hidden;
-    border-radius: 26px; border: 1px solid var(--hair-strong); background: rgb(13 14 16 / .985);
+    border-radius: 0; border: 1px solid var(--hair-strong); background: rgb(13 14 16 / .985);
     box-shadow: 0 40px 80px -30px rgb(0 0 0 / .9), inset 0 1px 0 rgb(255 255 255 / .05);
 }
 dialog.cmd[open] { display: flex; flex-direction: column; }
@@ -213,7 +213,7 @@ dialog.cmd::backdrop { background: rgb(6 6 7 / .72); }
 .cmd-group { padding: 14px 12px 6px; font: 500 11px/1 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
 .cmd-group:first-child { padding-top: 6px; }
 .cmd-item {
-    display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 14px; border-radius: 16px;
+    display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 14px; border-radius: 0;
     background: none; border: 0; color: var(--text); font: 14px/1.3 var(--font-ui); text-align: left; cursor: pointer;
 }
 .cmd-item .i { color: var(--text-3); }

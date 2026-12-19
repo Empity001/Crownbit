@@ -12,7 +12,7 @@ const MIRRORED = ['repo', 'servers', 'images']
 async function ensureRepoReady(config, log) {
     const repoRoot = config.empiPacksRepoPath
     if (!fs.existsSync(repoRoot) || !(await git.isRepo(repoRoot))) {
-        log(`Todavia no existe ${repoRoot}, clonando EmpiPacks...`)
+        log(`Todavia no existe ${repoRoot}, clonando Crownpacks...`)
         await git.clone(config.empiPacksRepoUrl, repoRoot, log)
     }
     await git.ensureByteExact(repoRoot)

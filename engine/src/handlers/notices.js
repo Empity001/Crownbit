@@ -11,7 +11,10 @@
  * so there is no method for it and the window has no button. The only ways out are an EDITED notice (a new one again: the old copy goes) and
  * ARCHIVE_MAX of them (a limit against a runaway, far above what anyone reaches: the oldest go first). The archive is in the view as `archive`.
  *
- * The view: { online, fetchedAt, serverNow, launcher: {minVersion, blocked, message, novedades}, notices: [...], archive: [...], modpacks: { <id>: {access, novedades} } }
+ * The view: { online, fetchedAt, serverNow, launcher: {minVersion, blocked, message, novedades}, notices: [...], archive: [...], modpacks: { <id>: {access, novedades} },
+ *             mantenimientoGlobal: null | {until, untilHasTime},
+ *             packs: { <id>: { acceso: {state, allowed, enLista (null: no whitelist), message}, mantenimiento: null | {message, until, untilHasTime, allowed} } },
+ *             novedades: [ {id, severity, targets, title, body, date, time, version, publishedAt} ] }
  *
  * Time comes from the server's clock (the Date header of the answer) plus the time that passed on a clock that only runs forward, so
  * moving the PC's clock changes nothing. Without a network it stays frozen at the last time it was read: whatever blocked playing then
@@ -21,6 +24,7 @@ const fs = require('fs')
 const path = require('path')
 const { performance } = require('perf_hooks')
 const { ensureCore } = require('./core')
+const { isWhitelisted } = require('./distro')
 const { EngineError } = require('../ipc/server')
 const N = require('../lib/notices')
 const offline = require('../lib/offline')
@@ -138,7 +142,25 @@ function register(handlers, state) {
         const account = offline.currentAccount(ensureCore(state).ConfigManager)
         return account ? { uuid: account.uuid, type: account.type } : { uuid: null, type: null }
     }
-    const accessFor = (serverId) => N.accessOf(mem.doc, serverId, { nowMs: nowMs(), ...who(), appVersion: appVersion() })
+    const accessFor = (serverId, whitelistOn) => N.accessOf(mem.doc, serverId, { nowMs: nowMs(), ...who(), appVersion: appVersion(), whitelistOn })
+
+    /** { id: has its whitelist on } of the modpacks in the index; empty when the index cannot be read (game.start checks again with its own). */
+    async function whitelistFlags() {
+        try {
+            const distro = await ensureCore(state).DistroAPI.getDistribution()
+            return Object.fromEntries((distro ? distro.servers : []).map((s) => [s.rawServer.id, isWhitelisted(s.rawServer)]))
+        } catch { return {} }
+    }
+
+    function packView(id, whitelistOn, now) {
+        const access = accessFor(id, whitelistOn)
+        const account = who()
+        const m = N.maintenanceNow(mem.doc && mem.doc.modpacks[id] && mem.doc.modpacks[id].maintenance, now)
+        return {
+            acceso: { state: access.state, allowed: N.blockingMessage(access) === null, enLista: whitelistOn && mem.doc ? N.isListed(mem.doc, id, account.uuid, account.type) : null, message: N.blockingMessage(access) },
+            mantenimiento: m ? { message: m.message, until: m.until, untilHasTime: m.untilHasTime, allowed: account.type !== 'offline' && m.allow.includes(N.compactUuid(account.uuid)) } : null
+        }
+    }
 
     function url() {
         if (process.env.EMPI_ENGINE_TEST === '1' && process.env.EMPI_NOTICES_URL) return process.env.EMPI_NOTICES_URL
@@ -200,8 +222,9 @@ function register(handlers, state) {
         }
     }
 
-    function view() {
+    async function view() {
         load()
+        const flags = await whitelistFlags()
         const now = nowMs()
         const notices = N.activeNotices(mem.doc, now).map((n) => {
             const mark = mem.marks[n.id]
@@ -215,8 +238,13 @@ function register(handlers, state) {
         })
         const archive = mem.archive.map((a) => ({ ...a, image: a.image && fs.existsSync(archiveFile(a.image)) ? archiveFile(a.image) : null }))
         const modpacks = {}
-        for (const [id, entry] of Object.entries(mem.doc ? mem.doc.modpacks : {})) modpacks[id] = { access: accessFor(id), novedades: entry.novedades || null }
+        for (const [id, entry] of Object.entries(mem.doc ? mem.doc.modpacks : {})) modpacks[id] = { access: accessFor(id, flags[id]), novedades: entry.novedades || null }
         const gate = accessFor('')
+        const packs = {}
+        for (const id of new Set([...Object.keys(flags), ...Object.keys(modpacks)])) packs[id] = packView(id, !!flags[id], now)
+        const global = N.maintenanceNow(mem.doc && mem.doc.launcher.maintenance, now)
+        const novedades = N.activeNotices(mem.doc, now).filter((n) => n.kind === 'novedad')
+            .map((n) => ({ id: n.id, severity: n.severity, targets: n.targets, title: n.title, body: n.body, date: n.date, time: n.time, version: n.version, publishedAt: n.publishedAt }))
         return {
             online: mem.online, fetchedAt: mem.fetchedAt, serverNow: new Date(now).toISOString(),
             launcher: {
@@ -224,7 +252,8 @@ function register(handlers, state) {
                 // where a failure report can go: whether it can be SENT from here, and the address to write to (the key never leaves the engine)
                 support: supportView()
             },
-            notices, archive, modpacks
+            notices, archive, modpacks,
+            mantenimientoGlobal: global ? { until: global.until, untilHasTime: global.untilHasTime } : null, packs, novedades
         }
     }
 
@@ -243,7 +272,7 @@ function register(handlers, state) {
     })
 
     // The rest of the engine asks this before it starts anything (game.start): a sentence when playing is not allowed, null when it is.
-    state.notices = { support: supportOf, gateFor: (serverId) => { load(); return N.blockingMessage(accessFor(serverId)) }, access: (serverId) => { load(); return accessFor(serverId) } }
+    state.notices = { support: supportOf, gateFor: (serverId, whitelistOn) => { load(); return N.blockingMessage(accessFor(serverId, whitelistOn)) }, access: (serverId, whitelistOn) => { load(); return accessFor(serverId, whitelistOn) } }
 }
 
 module.exports = { register }

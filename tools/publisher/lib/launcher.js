@@ -5,7 +5,6 @@ const { capture, runNode } = require('./exec')
 const git = require('./git')
 const gh = require('./gh')
 const { loadState, saveState } = require('./config')
-const styles = require('./styles')
 
 const MB = 1024 * 1024
 
@@ -51,25 +50,9 @@ function readBuild(config, expectedVersion) {
 }
 
 /**
- * Two ways to build the installer, both ending in the same three files (installer, .blockmap, latest.yml):
- *   native   the WPF launcher: native/build/build.mjs (dotnet publish + engine + Electron runtime + NSIS)
- *   classic  the Electron launcher through electron-builder (kept as the way back)
- * The channel is the same latest.yml for both, so a player with the classic launcher who receives a native build
- * is updated into it: the native installer removes the classic program (native/build/installer.nsi).
+ * One installer, the native one (the WPF launcher): native/build/build.mjs, ending in three files (installer, .blockmap, latest.yml).
+ * Moving a player from the old Electron launcher to this one is done by the installer itself (native/build/installer.nsi).
  */
-const KINDS = {
-    native: (config) => fs.existsSync(path.join(config.launcherRepoPath, 'native', 'build', 'build.mjs')),
-    classic: (config) => fs.existsSync(path.join(config.launcherRepoPath, 'node_modules', 'electron-builder', 'cli.js'))
-}
-
-function availableKinds(config) {
-    return Object.fromEntries(Object.entries(KINDS).map(([kind, exists]) => [kind, exists(config)]))
-}
-
-function defaultKind(config) {
-    return KINDS.native(config) ? 'native' : 'classic'
-}
-
 async function info(config) {
     const pkg = readPackage(config)
     const state = loadState().launcherBuild || null
@@ -77,27 +60,13 @@ async function info(config) {
     let dirty = 0
     try { dirty = (await git.changes(config.launcherRepoPath)).length } catch { /* not a repo */ }
     const latestTag = await gh.latestTag(config.launcherGithubRepo)
-    const kind = (state && state.kind) || defaultKind(config)
-    // Every release before the native one was a classic one; after the first native release it is remembered here.
-    const lastSentKind = loadState().lastSentKind || (latestTag ? 'classic' : null)
-    let styleList = []
-    try { styleList = styles.list(config, unsentStyle(state)) } catch { /* a broken styles.json only hides Pendientes */ }
     return {
-        kinds: availableKinds(config),
-        kind,
-        migrates: kind === 'native' && lastSentKind === 'classic',
         version: pkg.version,
         next: { patch: bump(pkg.version, 'patch'), minor: bump(pkg.version, 'minor'), major: bump(pkg.version, 'major') },
         latestTag,
         dirty,
-        styles: styleList,
-        build: build ? { version: build.version, name: path.basename(build.exe), size: build.size, at: state.at, notes: state.notes, sent: !!state.sentAt, kind: state.kind || 'classic', style: state.style || null } : null
+        build: build ? { version: build.version, name: path.basename(build.exe), size: build.size, at: state.at, notes: state.notes, sent: !!state.sentAt } : null
     }
-}
-
-/** The style of a compiled installer that was not sent: it is switched on in styles.json but no player has it yet. */
-function unsentStyle(build) {
-    return build && !build.sentAt && build.style ? build.style : null
 }
 
 async function compile(config, options, log, step) {
@@ -113,47 +82,26 @@ async function compile(config, options, log, step) {
         log(`Se mantiene la version ${version}.`)
     }
 
-    const kind = options.kind || defaultKind(config)
-    if (!KINDS[kind]) throw new Error(`Tipo de instalador desconocido: ${kind}.`)
-    if (!KINDS[kind](config)) throw new Error(kind === 'native' ? 'Falta native/build/build.mjs en la carpeta del launcher.' : 'Faltan las dependencias del launcher. Corre "npm install" en su carpeta una vez.')
+    if (!fs.existsSync(path.join(config.launcherRepoPath, 'native', 'build', 'build.mjs'))) throw new Error('Falta native/build/build.mjs en la carpeta del launcher.')
 
-    // A style from Pendientes is switched on in styles.json BEFORE the build, so the installer carries it; one left in an unsent build goes back.
-    const style = options.style ? String(options.style) : null
-    const manifestFile = styles.manifestPath(config)
-    const manifestBefore = fs.existsSync(manifestFile) ? fs.readFileSync(manifestFile, 'utf8') : null
-    styles.prepare(config, { style, version, unsentStyle: unsentStyle(loadState().launcherBuild), kind }, log)
-    try {
-        await build(config, kind, version, log, step)
-        step('Comprobando el instalador')
-        const built = readBuild(config, version)
-        if (!built) throw new Error('La compilacion termino pero no encuentro el instalador de esa version.')
-        log(`Instalador listo: ${path.basename(built.exe)} (${(built.size / MB).toFixed(0)} MB)`)
-    } catch (err) {
-        // no installer came out: styles.json goes back to how it was, so a failed build never leaves a style switched on
-        if (manifestBefore != null) fs.writeFileSync(manifestFile, manifestBefore, 'utf8')
-        throw err
-    }
+    await build(config, version, log, step)
+    step('Comprobando el instalador')
+    const built = readBuild(config, version)
+    if (!built) throw new Error('La compilacion termino pero no encuentro el instalador de esa version.')
+    log(`Instalador listo: ${path.basename(built.exe)} (${(built.size / MB).toFixed(0)} MB)`)
 
-    saveState({ launcherBuild: { version, kind, at: new Date().toISOString(), notes: options.notes || '', style } })
-    return { version, kind, style }
+    saveState({ launcherBuild: { version, at: new Date().toISOString(), notes: options.notes || '' } })
+    return { version }
 }
 
-async function build(config, kind, version, log, step) {
+async function build(config, version, log, step) {
     const repo = config.launcherRepoPath
-    if (kind === 'native') {
-        step('Construyendo el instalador nativo (tarda unos minutos)')
-        // build.mjs prints "==> [n] what it is doing" for each stage: those become the job's steps, the rest is the log.
-        await runNode(path.join(repo, 'native', 'build', 'build.mjs'), ['--version', version], { cwd: repo }, (line) => {
-            const stage = /^==> \[\d+\]\s*(.+)$/.exec(line)
-            if (stage) step(stage[1]); else log(line)
-        })
-    } else {
-        step('Construyendo el instalador clasico (tarda unos minutos)')
-        await runNode(path.join(repo, 'node_modules', 'electron-builder', 'cli.js'), ['build', '-w', '--publish', 'never'], {
-            cwd: repo,
-            env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
-        }, log)
-    }
+    step('Construyendo el instalador nativo (tarda unos minutos)')
+    // build.mjs prints "==> [n] what it is doing" for each stage: those become the job's steps, the rest is the log.
+    await runNode(path.join(repo, 'native', 'build', 'build.mjs'), ['--version', version], { cwd: repo }, (line) => {
+        const stage = /^==> \[\d+\]\s*(.+)$/.exec(line)
+        if (stage) step(stage[1]); else log(line)
+    })
 }
 
 async function send(config, options, log, step) {
@@ -223,7 +171,7 @@ async function send(config, options, log, step) {
         }
     }
 
-    saveState({ launcherBuild: { ...state, sentAt: new Date().toISOString() }, lastSentKind: state.kind || 'classic' })
+    saveState({ launcherBuild: { ...state, sentAt: new Date().toISOString() } })
     log(`Publicado: https://github.com/${config.launcherGithubRepo}/releases/tag/${tag}`)
     return { version: state.version, url: `https://github.com/${config.launcherGithubRepo}/releases/tag/${tag}` }
 }

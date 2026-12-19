@@ -10,10 +10,10 @@ const CACHE_PATH = path.join(HOME, '.empilauncher-publisher-cache.json')
 
 const DEFAULTS = {
     launcherRepoPath: path.join(__dirname, '..', '..', '..'),
-    empiPacksRepoPath: path.join(HOME, 'OneDrive', 'Documents', 'GitHub', 'EmpiPacks'),
-    empiPacksRepoUrl: 'https://github.com/Empity001/EmpiPacks.git',
-    launcherGithubRepo: 'Empity001/EmpiLauncher',
-    empiPacksGithubRepo: 'Empity001/EmpiPacks',
+    empiPacksRepoPath: path.join(HOME, 'OneDrive', 'Documents', 'GitHub', 'Crownpacks'),
+    empiPacksRepoUrl: 'https://github.com/Empity001/Crownpacks.git',
+    launcherGithubRepo: 'Empity001/Crownbit',
+    empiPacksGithubRepo: 'Empity001/Crownpacks',
     // Nebula writes to its own ROOT folder (see its .env), not into the EmpiPacks git
     // checkout directly - the result gets mirrored over when compiling.
     nebulaProjectPath: path.join(HOME, 'OneDrive', 'Desktop', 'Nebula-master', 'Nebula-master'),
@@ -34,8 +34,17 @@ function writeJson(file, data) {
     fs.writeFileSync(file, JSON.stringify(data, null, 2), 'utf8')
 }
 
+// Repository names before the Crownbit rename: a saved setting that still holds one falls back to the new default.
+const RENAMED = {
+    launcherGithubRepo: 'Empity001/EmpiLauncher',
+    empiPacksGithubRepo: 'Empity001/EmpiPacks',
+    empiPacksRepoUrl: 'https://github.com/Empity001/EmpiPacks.git'
+}
+
 function load() {
-    return { ...DEFAULTS, ...readJson(CONFIG_PATH, {}) }
+    const saved = readJson(CONFIG_PATH, {})
+    for (const [key, old] of Object.entries(RENAMED)) if (saved[key] === old) delete saved[key]
+    return { ...DEFAULTS, ...saved }
 }
 
 function save(config) {

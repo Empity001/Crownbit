@@ -29,7 +29,7 @@ public sealed record Visuals(Visual? Banner, Visual? Background, Visual? BannerP
 
 public sealed record Modpack(
     string Id, string Name, string Description, string? Icon, string MinecraftVersion, string Version,
-    bool MainServer, bool Whitelist, string? Address, string? Accent, Visuals Visuals, ProfilesInfo? Profiles = null, string? ProfileOf = null,
+    bool Whitelist, string? Address, string? Accent, Visuals Visuals, ProfilesInfo? Profiles = null, string? ProfileOf = null,
     int Mods = 0, string? Loader = null);
 
 /// <summary>Time played (stats.playtime): the last seven days, oldest first, and the whole total, in seconds. Playing: the modpack being played now.</summary>
@@ -48,7 +48,7 @@ public sealed record ProfileInfo(string Id, string Name, string? Description, do
 /// <summary>The profiles a modpack lists (itself first) and which one is meant for this PC's memory (null when none is).</summary>
 public sealed record ProfilesInfo(double MachineGb, string? Recommended, List<ProfileInfo> List);
 
-public sealed record DistroResult(long TookMs, string SelectedServer, string MainServer, List<Modpack> Servers);
+public sealed record DistroResult(long TookMs, string SelectedServer, List<Modpack> Servers);
 
 /// <summary>
 /// ExpiresAt is a Unix time in milliseconds (a number in the engine's answer, not text). Type is "microsoft", "mojang" or "offline";

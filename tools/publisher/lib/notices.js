@@ -14,6 +14,10 @@ const path = require('path')
 const crypto = require('crypto')
 const git = require('./git')
 const links = require('./links')
+const whitelist = require('./whitelist')
+const store = require('./store')
+const gh = require('./gh')
+const MiniMd = require('../public/minimd.js')
 const nebula = require('./nebula')
 const { HOME, loadState, saveState } = require('./config')
 
@@ -26,18 +30,27 @@ const MAX_IMAGE = 1.6 * 1024 * 1024
 const MAX_EDITOR = 300 * 1024
 const SEVERITIES = launcherRules.SEVERITIES
 
-function readState() {
-    try { return JSON.parse(fs.readFileSync(FILE, 'utf8')) } catch { return { notices: [], modpacks: {}, launcher: {} } }
-}
-function writeState(state) {
-    fs.mkdirSync(FOLDER, { recursive: true })
-    fs.writeFileSync(FILE, JSON.stringify(state, null, 2))
-}
+const readState = () => store.read(FILE, { notices: [], modpacks: {}, launcher: {} }, (data) => Array.isArray(data.notices))
+const writeState = (state) => store.write(FILE, state)
 const imagePath = (id, ext) => path.join(IMAGES, `${id}.${ext}`)
 const findImage = (id) => ['webp', 'png'].map((ext) => imagePath(id, ext)).find((file) => fs.existsSync(file)) || null
 const newId = () => `n${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`
 const iso = (value) => { if (!value) return null; const ms = Date.parse(value); if (!Number.isFinite(ms)) throw new Error(`No entiendo la fecha "${value}".`); return new Date(ms).toISOString() }
 const text = (value, max) => String(value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, max)
+
+/** `YYYY-MM-DD` that is a real day, or an error. */
+function cleanDate(value) {
+    const date = String(value || '').trim()
+    if (!date) return ''
+    const day = new Date(`${date}T00:00:00Z`)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== date) throw new Error('No entiendo la fecha de la novedad.')
+    return date
+}
+function cleanTime(value) {
+    const time = String(value || '').trim()
+    if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error('La hora tiene que ser como 20:30.')
+    return time
+}
 
 /** Everything the tab shows: the notices, the modpack settings, the launcher's, and which modpacks exist (for "Dónde se ve"). */
 function describe(config) {
@@ -50,7 +63,7 @@ function describe(config) {
         modpacks: state.modpacks || {},
         launcher: state.launcher || {},
         packs,
-        published: last ? { at: last.at, pending: last.hash !== stateHash(state) } : { at: null, pending: state.notices.some((n) => n.published) || Object.keys(state.modpacks || {}).length > 0 || !!(state.launcher && (state.launcher.minVersion || state.launcher.novedades)) }
+        published: last ? { at: last.at, pending: last.hash !== stateHash(state) } : { at: null, pending: state.notices.some((n) => n.published) || Object.keys(state.modpacks || {}).length > 0 || !!(state.launcher && (state.launcher.minVersion || state.launcher.novedades || state.launcher.maintenance)) || Object.values(whitelist.read()).some((entries) => entries.length > 0) }
     }
 }
 
@@ -64,11 +77,16 @@ function saveNotice(config, id, body) {
     const state = readState()
     const known = new Set(describe(config).packs.map((p) => p.id))
     let notice = id ? state.notices.find((n) => n.id === id) : null
-    if (id && !notice) throw new Error('Ese aviso no existe.')
+    if (id && !notice) throw new Error('Esa novedad no existe.')
     if (!notice) { notice = { id: newId(), createdAt: new Date().toISOString() }; state.notices.unshift(notice) }
 
+    const novedad = body.kind === 'novedad'
     const title = text(body.title, 90)
-    if (!title) throw new Error('El aviso necesita un título corto (sale en el aviso de arranque y en la lista).')
+    if (!title) throw new Error(novedad ? 'La novedad necesita un título.' : 'El aviso necesita un título corto (sale en el aviso de arranque y en la lista).')
+    // a novedad for a modpack that is not there must never turn into one for everybody
+    if (novedad && Array.isArray(body.targets) && !body.targets.includes('*') && body.targets.some((t) => !known.has(String(t)))) {
+        throw new Error('Ese modpack ya no existe o no se puede leer: elige otro o «Todos los modpacks».')
+    }
     const severity = SEVERITIES.includes(body.severity) ? body.severity : 'info'
     const editor = body.editor && typeof body.editor === 'object' ? body.editor : notice.editor || null
     if (editor && JSON.stringify(editor).length > MAX_EDITOR) throw new Error('La página es demasiado grande.')
@@ -79,6 +97,15 @@ function saveNotice(config, id, body) {
         title, severity, targets: cleanTargets(body.targets, known), summary: text(body.summary, 400),
         startsAt: iso(body.startsAt), expiresAt: iso(body.expiresAt), button, editor, published: body.published === true, updatedAt: new Date().toISOString()
     })
+    if (novedad) {
+        // a "novedad" is text only: one destination, no start and no expiry; the summary is worked out here, never taken from the page
+        const targets = notice.targets.includes('*') ? ['*'] : [notice.targets[0]]
+        const words = text(body.body, 4000)
+        Object.assign(notice, {
+            kind: 'novedad', targets, body: words, date: cleanDate(body.date), time: cleanTime(body.time), version: text(body.version, 24),
+            summary: MiniMd.plain(words).replace(/\s+/g, ' ').trim().slice(0, 400), startsAt: null, expiresAt: null, button: null
+        })
+    }
     if (notice.startsAt && notice.expiresAt && Date.parse(notice.startsAt) >= Date.parse(notice.expiresAt)) throw new Error('El aviso tiene que empezar a verse antes de caducar.')
     if (notice.published && !notice.firstPublishedAt) notice.firstPublishedAt = new Date().toISOString()
     writeState(state)
@@ -89,7 +116,7 @@ function deleteNotice(id) {
     const state = readState()
     const before = state.notices.length
     state.notices = state.notices.filter((n) => n.id !== id)
-    if (state.notices.length === before) throw new Error('Ese aviso no existe.')
+    if (state.notices.length === before) throw new Error('Esa novedad no existe.')
     for (const ext of ['webp', 'png']) fs.rmSync(imagePath(id, ext), { force: true })
     fs.rmSync(path.join(FOLDER, 'assets', id), { recursive: true, force: true })
     writeState(state)
@@ -157,20 +184,28 @@ function imageOf(id) {
     return { file, type: file.endsWith('.png') ? 'image/png' : 'image/webp' }
 }
 
-/** Maintenance, schedule, "novedades" per modpack, and the launcher's minimum version and link. */
+/** Maintenance, schedule, "novedades" per modpack, and what is of the whole launcher. What the request does not mention is kept. */
 function saveAccess(body) {
     const state = readState()
-    const modpacks = {}
+    let modpacks = {}
     for (const [id, entry] of Object.entries(body.modpacks && typeof body.modpacks === 'object' ? body.modpacks : {})) {
         const out = {}
         const m = entry.maintenance
-        if (m && m.active) out.maintenance = { active: true, message: text(m.message, 300), until: iso(m.until), allow: (Array.isArray(m.allow) ? m.allow : []).map((a) => ({ name: text(a.name, 24), uuid: launcherRules.compactUuid(a.uuid) })).filter((a) => /^[0-9a-f]{32}$/.test(a.uuid)).slice(0, 40) }
+        if (m && m.active) out.maintenance = { active: true, message: text(m.message, 300), until: iso(m.until), untilHasTime: !!(m.untilHasTime && m.until), allow: (Array.isArray(m.allow) ? m.allow : []).map((a) => ({ name: text(a.name, 24), uuid: launcherRules.compactUuid(a.uuid) })).filter((a) => /^[0-9a-f]{32}$/.test(a.uuid)).slice(0, 40) }
         const s = entry.schedule
         if (s && (s.from || s.until)) out.schedule = { from: iso(s.from), until: iso(s.until) }
         if (entry.novedades) { if (!launcherRules.link(entry.novedades)) throw new Error(`El enlace de novedades de ${id} tiene que empezar por https://`); out.novedades = String(entry.novedades).trim() }
         if (Object.keys(out).length) modpacks[id] = out
     }
-    const launcher = {}
+    if (!body.modpacks) modpacks = state.modpacks || {}
+    const launcher = { ...(state.launcher || {}) }
+    const sent = body.launcher || {}
+    if ('maintenance' in sent) {
+        const m = sent.maintenance
+        if (m && m.active) launcher.maintenance = { active: true, until: iso(m.until), untilHasTime: !!(m.untilHasTime && m.until) }
+        else delete launcher.maintenance
+    }
+    for (const key of ['minVersion', 'novedades', 'support']) if (key in sent) delete launcher[key]
     if (body.launcher && body.launcher.minVersion) {
         if (!/^\d+\.\d+\.\d+$/.test(String(body.launcher.minVersion).trim())) throw new Error('La versión mínima tiene que ser como 3.5.0')
         launcher.minVersion = String(body.launcher.minVersion).trim()
@@ -192,23 +227,12 @@ function saveAccess(body) {
     return { modpacks, launcher }
 }
 
-/** A player's Minecraft name to the id the launcher recognises. Asked to Mojang, only when the author types a name. */
-async function lookupUuid(name) {
-    const clean = String(name || '').trim()
-    if (!/^[A-Za-z0-9_]{3,16}$/.test(clean)) throw new Error('Un nombre de Minecraft tiene de 3 a 16 letras, números o guion bajo.')
-    const response = await fetch(`https://api.mojang.com/users/profiles/minecraft/${encodeURIComponent(clean)}`, { signal: AbortSignal.timeout(8000) })
-    if (response.status === 204 || response.status === 404) throw new Error(`No existe ninguna cuenta de Minecraft que se llame ${clean}.`)
-    if (!response.ok) throw new Error(`Mojang no contestó (${response.status}). Inténtalo de nuevo.`)
-    const data = await response.json()
-    return { name: data.name, uuid: launcherRules.compactUuid(data.id) }
-}
-
 const hashOf = (doc) => crypto.createHash('sha1').update(JSON.stringify({ ...doc, generatedAt: undefined })).digest('hex')
 /** The same fingerprint whether the pages are named for publishing or not: what "unpublished changes" is measured with. */
 const stateHash = (state) => hashOf(buildDoc(state, () => '').doc)
 
 /** avisos.json as it would be published now, plus the files it needs. `pageFor(notice, ext)` names the page in the repository. */
-function buildDoc(state, pageFor) {
+function buildDoc(state, pageFor, lists = whitelist.read()) {
     const files = []
     const notices = []
     for (const n of state.notices.filter((entry) => entry.published)) {
@@ -219,7 +243,10 @@ function buildDoc(state, pageFor) {
         files.push({ from: source, page })
         notices.push({
             id: n.id, title: n.title, severity: n.severity, targets: n.targets, page, pageHash: n.pageHash, summary: n.summary,
-            publishedAt: n.firstPublishedAt || n.createdAt, ...(n.startsAt ? { startsAt: n.startsAt } : {}), expiresAt: n.expiresAt || null, ...(n.button ? { button: n.button } : {})
+            // the date the author chose, so the old launcher sorts by it too
+            publishedAt: n.date ? new Date(`${n.date}T${n.time || '00:00'}`).toISOString() : n.firstPublishedAt || n.createdAt,
+            ...(n.startsAt ? { startsAt: n.startsAt } : {}), expiresAt: n.expiresAt || null, ...(n.button ? { button: n.button } : {}),
+            ...Object.fromEntries(['kind', 'version', 'date', 'time', 'body'].filter((key) => n[key]).map((key) => [key, n[key]]))
         })
     }
     const modpacks = {}
@@ -230,6 +257,8 @@ function buildDoc(state, pageFor) {
             ...(entry.novedades ? { novedades: entry.novedades } : {})
         }
     }
+    // hashes only: the names and ids stay in whitelist.json on this PC
+    for (const [id, entries] of Object.entries(lists)) if (entries.length) modpacks[id] = { ...modpacks[id], whitelist: { v: 1, hashes: whitelist.hashesFor(id, entries) } }
     const doc = { version: 1, generatedAt: new Date().toISOString(), launcher: state.launcher || {}, notices, modpacks }
     return { doc, files }
 }
@@ -248,7 +277,8 @@ function problems(doc) {
             if (n.startsAt && !kept.startsAt) out.push(`La fecha de inicio del aviso "${n.title}" no es válida.`)
         }
     }
-    for (const id of Object.keys(doc.modpacks)) if (!seen.modpacks[id]) out.push(`Los ajustes de ${id} no los aceptaría el launcher.`)
+    // only what the installed launcher understands: it ignores the whitelist and the maintenance of everything on purpose
+    for (const [id, e] of Object.entries(doc.modpacks)) if ((e.maintenance || e.schedule || e.novedades) && !seen.modpacks[id]) out.push(`Los ajustes de ${id} no los aceptaría el launcher.`)
     if (doc.launcher.minVersion && !seen.launcher.minVersion) out.push('La versión mínima no es válida.')
     if (doc.launcher.support && !seen.launcher.support) out.push('Los datos de soporte no los aceptaría el launcher.')
     return out
@@ -274,7 +304,7 @@ async function checkLinks(options) {
 async function syncRepo(config, log) {
     const repo = config.empiPacksRepoPath
     if (!fs.existsSync(repo) || !(await git.isRepo(repo))) {
-        log(`Todavía no existe ${repo}, clonando EmpiPacks...`)
+        log(`Todavía no existe ${repo}, clonando Crownpacks...`)
         await git.clone(config.empiPacksRepoUrl, repo, log)
     }
     await git.ensureByteExact(repo)
@@ -293,9 +323,9 @@ async function undoLast(config, log, step) {
 
     step('Buscando la publicación anterior')
     const [last, previous] = await git.commitsTouching(repo, ['avisos.json', 'avisos'], 2)
-    if (!last) throw new Error('Todavía no se ha publicado ningún aviso: no hay nada que deshacer.')
+    if (!last) throw new Error('Todavía no se ha publicado nada: no hay nada que deshacer.')
     log(`Lo último que se publicó: ${await git.describeCommit(repo, last)}`)
-    log(previous ? `Se vuelve a como estaba en: ${await git.describeCommit(repo, previous)}` : 'No hay nada anterior: los avisos quedarán vacíos.')
+    log(previous ? `Se vuelve a como estaba en: ${await git.describeCommit(repo, previous)}` : 'No hay nada anterior: las novedades quedarán vacías.')
 
     step('Volviendo a esa versión')
     const wanted = previous ? await git.filesAt(repo, previous, ['avisos.json', 'avisos']) : []
@@ -306,28 +336,52 @@ async function undoLast(config, log, step) {
     step('Guardando los cambios')
     const paths = await git.knownPaths(repo, ['avisos.json', 'avisos'])
     await git.add(repo, paths, log)
-    if ((await git.stagedChangesIn(repo, paths)).length === 0) throw new Error('Los avisos ya están como en la publicación anterior: no hay nada que deshacer.')
+    if ((await git.stagedChangesIn(repo, paths)).length === 0) throw new Error('Todo ya está como en la publicación anterior: no hay nada que deshacer.')
     await git.commitOnly(repo, 'Deshacer la última publicación de avisos', paths, log)
 
     step('Publicando en GitHub')
     await git.push(repo, log)
     // what this PC has is no longer what players see: the tab says there are changes to publish
     saveState({ avisosPublished: { at: new Date().toISOString(), hash: 'deshecho' } })
-    log('Deshecho. Los jugadores lo verán en 1-2 minutos. Tus borradores siguen aquí: revisa lo que quieras y vuelve a pulsar «Publicar avisos».')
+    log('Deshecho. Los jugadores lo verán en 1-2 minutos. Tus borradores siguen aquí: revisa lo que quieras y vuelve a pulsar «Publicar cambios».')
     return { undone: true }
+}
+
+/** -1, 0 or 1 for two "x.y.z" versions (a leading "v" does not count). */
+function compareVersions(a, b) {
+    const parts = (v) => String(v).replace(/^v/, '').split('.').map((n) => parseInt(n, 10) || 0)
+    const x = parts(a), y = parts(b)
+    for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0) ? 1 : -1
+    return 0
+}
+
+/** A minimum version nobody can install would lock every player out: it does not go out. `repo` is the local EmpiPacks checkout. */
+async function checkMinVersion(config, repo, minVersion) {
+    if (!minVersion) return
+    const latest = await gh.latestTag(config.launcherGithubRepo)
+    if (latest) {
+        if (compareVersions(minVersion, latest) > 0) throw new Error(`No se publica: la versión mínima es ${minVersion} y la última versión publicada del launcher es ${latest.replace(/^v/, '')}, así que nadie podría jugar. Publica primero la ${minVersion} o baja la mínima en la pestaña Launcher.`)
+        return
+    }
+    // without GitHub's answer only what players already have may go out again
+    let before = null
+    try { before = JSON.parse(fs.readFileSync(path.join(repo, 'avisos.json'), 'utf8')).launcher.minVersion } catch { /* nothing published yet */ }
+    if (!before || compareVersions(minVersion, before) > 0) throw new Error(`No se publica: no pude comprobar en GitHub que la versión ${minVersion} del launcher ya esté publicada. Revisa tu conexión y la sesión de gh e inténtalo de nuevo.`)
 }
 
 async function publish(config, options, log, step) {
     step('Actualizando el repositorio local')
     const repo = await syncRepo(config, log)
 
-    step('Preparando los avisos')
+    step('Preparando las novedades')
     const state = readState()
     const empty = state.notices.filter((n) => n.published && !(findImage(n.id) && n.pageHash))
-    if (empty.length) throw new Error(`Estos avisos están marcados para publicar pero todavía no tienen página guardada: ${empty.map((n) => n.title).join(', ')}. Ábrelos y pulsa Guardar.`)
+    if (empty.length) throw new Error(`Estas novedades están marcadas para publicar pero todavía no tienen página guardada: ${empty.map((n) => n.title).join(', ')}. Ábrelas y pulsa Guardar.`)
     const { doc, files } = buildDoc(state, (n, ext) => `avisos/${n.id}-${n.pageHash}.${ext}`)
     const bad = problems(doc)
     if (bad.length) throw new Error(`No se puede publicar todavía:\n- ${bad.join('\n- ')}`)
+
+    await checkMinVersion(config, repo, doc.launcher.minVersion)
 
     const folder = path.join(repo, 'avisos')
     const keep = new Set(files.map((f) => path.basename(f.page)))
@@ -338,7 +392,7 @@ async function publish(config, options, log, step) {
     // the timestamp must not make a file that says the same thing look changed
     try { const before = JSON.parse(fs.readFileSync(path.join(repo, 'avisos.json'), 'utf8')); if (hashOf(before) === hashOf(doc)) doc.generatedAt = before.generatedAt } catch { /* first time */ }
     fs.writeFileSync(path.join(repo, 'avisos.json'), JSON.stringify(doc, null, 2) + '\n', 'utf8')
-    log(`${doc.notices.length} aviso(s), ${Object.keys(doc.modpacks).length} modpack(s) con ajustes${doc.launcher.minVersion ? `, versión mínima ${doc.launcher.minVersion}` : ''}.`)
+    log(`${doc.notices.length} novedad(es), ${Object.keys(doc.modpacks).length} modpack(s) con ajustes${doc.launcher.minVersion ? `, versión mínima ${doc.launcher.minVersion}` : ''}.`)
 
     step('Guardando los cambios')
     // only these paths: a modpack that was compiled but not sent yet stays exactly as it is
@@ -351,7 +405,7 @@ async function publish(config, options, log, step) {
         saveState({ avisosPublished: { at: new Date().toISOString(), hash: stateHash(state) } })
         return { published: false }
     }
-    if (staged.length > 0) await git.commitOnly(repo, options && options.message && options.message.trim() ? options.message.trim() : 'Actualizar avisos', paths, log)
+    if (staged.length > 0) await git.commitOnly(repo, options && options.message && options.message.trim() ? options.message.trim() : 'Actualizar novedades', paths, log)
 
     step('Publicando en GitHub')
     await git.push(repo, log)
@@ -360,4 +414,4 @@ async function publish(config, options, log, step) {
     return { published: true }
 }
 
-module.exports = { checkLinks, linksToCheck, undoLast, describe, saveNotice, deleteNotice, saveImage, imageOf, saveAsset, assetOf, saveAccess, lookupUuid, buildDoc, problems, publish, readState }
+module.exports = { checkLinks, linksToCheck, undoLast, describe, saveNotice, deleteNotice, saveImage, imageOf, saveAsset, assetOf, saveAccess, lookupUuid: whitelist.lookupUuid, buildDoc, problems, publish, readState }

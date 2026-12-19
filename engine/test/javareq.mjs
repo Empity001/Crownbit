@@ -1,5 +1,5 @@
 // node engine/test/javareq.mjs
-// Which Java a modpack needs (lib/javareq.js), the main modpack coming first in the list (handlers/distro.js mainFirst), and the Java handlers
+// Which Java a modpack needs (lib/javareq.js), the list in the index's order, and the Java handlers
 // (java.check, java.install from Ajustes > Java) against the real engine. Nothing real is touched: scratch user/data folders, and nothing is downloaded.
 //   part 1  the pure functions
 //   part 2  the real engine, served an index over HTTP
@@ -11,7 +11,6 @@ import { startEngine, check } from './harness.mjs'
 
 const require = createRequire(import.meta.url)
 const req = require('../src/lib/javareq.js')
-const { mainFirst } = require('../src/handlers/distro.js')
 
 // helios-core's own answer when the index says nothing (>=21 for anything from 1.20.5 on): what the launcher used to trust
 const heliosDefault = { supported: '>=21.x', suggestedMajor: 21, distribution: 'TEMURIN' }
@@ -53,8 +52,6 @@ const fake = (minecraftVersion, javaOptions, effective = heliosDefault) => ({ ra
 
     // the list
     const cards = [{ id: 'a' }, { id: 'b' }, { id: 'main' }, { id: 'c' }]
-    check('the main modpack goes first and the others keep their order', mainFirst(cards, 'main').map((c) => c.id).join() === 'main,a,b,c')
-    check('already first, or not in the list: nothing moves', mainFirst(cards, 'a').map((c) => c.id).join() === 'a,b,main,c' && mainFirst(cards, 'nope').map((c) => c.id).join() === 'a,b,main,c')
     check('and the list it was given is not changed', cards.map((c) => c.id).join() === 'a,b,main,c')
 }
 
@@ -82,9 +79,8 @@ const ask = async (method, params) => { const reply = await engine.call(method, 
 try {
     const loaded = await ask('distro.load')
     check('the engine loads the index', loaded.servers && loaded.servers.length === 5, JSON.stringify(loaded.error || ''))
-    check('the main modpack comes first, whatever place the index gave it', loaded.servers[0].id === 'Main-1.21.11' && loaded.mainServer === 'Main-1.21.11', loaded.servers.map((s) => s.id).join())
-    check('the others keep the index\'s order after it', loaded.servers.slice(1).map((s) => s.id).join() === 'Fast-26.3,Fast-Mant-26.3,Lite-1.21.11,Old-1.16.5', loaded.servers.map((s) => s.id).join())
-    check('and it is what opens the first time (nothing was chosen yet)', loaded.selectedServer === 'Main-1.21.11')
+    check('the list keeps the index\'s order', loaded.servers.map((s) => s.id).join() === 'Fast-26.3,Fast-Mant-26.3,Main-1.21.11,Lite-1.21.11,Old-1.16.5', loaded.servers.map((s) => s.id).join())
+    check('and it is what opens the first time (nothing was chosen yet)', loaded.selectedServer === 'Fast-26.3')
 
     // java.check: what each modpack needs
     const need = async (serverId) => (await ask('java.check', { serverId }))
@@ -95,7 +91,7 @@ try {
     const oldPack = await need('Old-1.16.5')
     check('java.check: an old pack needs Java 8', oldPack.required.major === 8 && oldPack.required.supported === '8.x')
     check('java.check: with nothing chosen yet there is no current Java, and the automatic install is on', fast.current === null && fast.autoInstall === true)
-    check('java.check without a serverId is the selected modpack', (await ask('java.check')).serverId === 'Main-1.21.11')
+    check('java.check without a serverId is the selected modpack', (await ask('java.check')).serverId === 'Fast-26.3')
     check('java.check of a modpack that does not exist is an error', (await ask('java.check', { serverId: 'Nope' })).error != null)
 
     // the settings the interface shows now agree with it

@@ -1,13 +1,15 @@
 // Builds the native Empi Launcher installer, the same three files the classic build produced (installer, .blockmap, latest.yml),
 // so the classic launcher's auto-update can pick it up and replace itself with this one.
 //
-//   node native/build/build.mjs [--version 3.0.0] [--out <folder>] [--stage-only] [--test-id <guid>]
+//   node native/build/build.mjs [--version 3.0.0] [--out <folder>] [--stage-only] [--test-id <guid>] [--node <node.exe>] [--sin-electron]
 //
 // What goes into the installer (all under one folder, "stage"):
 //   Empi Launcher.exe + .NET      the WPF interface (self-contained: no runtime to install)
 //   engine/, app/assets/js/       the headless engine and the classic modules it reuses
 //   node_modules/                 only what those modules require (walked from their require() calls)
-//   runtime/                      Electron, once: it runs the engine (ELECTRON_RUN_AS_NODE) and shows the Microsoft sign-in window
+//   runtime/node.exe              runs the engine. Copied from --node / EMPI_NODE_EXE, else the Node that runs this script.
+//                                 TODO: download a pinned portable Node (same major as the launcher's) and check its SHA-256.
+//   runtime/electron.exe          fallback Microsoft sign-in window, kept until WebView2 is proven (--sin-electron leaves it out)
 //   libraries/                    what the classic launcher shipped as extra resources
 //
 // Output (default <repo>/dist):  Empi-Launcher-setup-<v>.exe, <same>.blockmap, latest.yml  (dashes, not spaces: what GitHub serves)
@@ -101,6 +103,10 @@ function findMakensis() {
             if (fs.existsSync(candidate)) return candidate
         }
     }
+    for (const base of [process.env['ProgramFiles(x86)'], process.env.ProgramFiles]) {   // NSIS installed by its own setup
+        const installed = path.join(base || '', 'NSIS', 'makensis.exe')
+        if (base && fs.existsSync(installed)) return installed
+    }
     return fail('makensis.exe was not found. Build the classic installer once (npm run dist:win) so electron-builder downloads NSIS, or set MAKENSIS.')
 }
 
@@ -175,14 +181,15 @@ async function main() {
 
     step('Compilando la interfaz WPF (autocontenida)')
     const dotnet = findDotnet()
-    const project = path.join(repo, 'native', 'src', 'EmpiLauncher.App', 'EmpiLauncher.App.csproj')
+    // Crownbit 4.0.0 (diseno.md T11): the new interface; EmpiLauncher.App stays in the tree only as the reference until 4.0.0 is verified.
+    const project = path.join(repo, 'native', 'src', 'Crownbit.App', 'Crownbit.App.csproj')
     await run(dotnet, ['publish', project, '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true', '-o', stage,
         `-p:Version=${version}`, `-p:InformationalVersion=${version}`, '-p:DebugType=none', '-p:DebugSymbols=false',
-        // an installer for players: the test-only switches (EMPI_ALL_STYLES...) are not even compiled in (EmpiLauncher.App.csproj: EMPI_RELEASE)
+        // an installer for players: the test-only switches (EMPI_ALL_STYLES...) are not even compiled in (Crownbit.App.csproj: EMPI_RELEASE)
         '-p:EmpiRelease=true',
         '-p:SatelliteResourceLanguages=en', '-nologo', '-v:minimal'], { env: { DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_NOLOGO: '1' } })
     // Same file name the classic launcher had, so shortcuts and taskbar pins made for it keep pointing at the launcher.
-    fs.renameSync(path.join(stage, 'EmpiLauncher.App.exe'), path.join(stage, 'Empi Launcher.exe'))
+    fs.renameSync(path.join(stage, 'Crownbit.App.exe'), path.join(stage, 'Empi Launcher.exe'))
 
     step('Copiando el motor y los modulos del launcher')
     copyTree(path.join(repo, 'engine', 'src'), path.join(stage, 'engine', 'src'))
@@ -206,19 +213,30 @@ async function main() {
     }
     console.log(`    ${closure.size} packages`)
 
-    step('Copiando Electron (motor y ventana de inicio de sesion)')
-    const electronDist = path.join(repo, 'node_modules', 'electron', 'dist')
-    if (!fs.existsSync(path.join(electronDist, 'electron.exe'))) fail('node_modules/electron is missing. Run npm install.')
-    // Only the languages the launcher speaks. resources/default_app.asar STAYS: without it this Electron starts and dies at once when
-    // it is asked to run the sign-in helper, so adding an account or signing out "did nothing" in the installed launcher (found in
-    // 3.3.0; the development launcher runs the full Electron from node_modules, which is why it never showed there).
-    const keepLocales = new Set(['en-US.pak', 'es.pak', 'es-419.pak'])
-    copyTree(electronDist, path.join(stage, 'runtime'), {
-        skip: (source, entry) => entry.isFile() && path.basename(path.dirname(source)) === 'locales' && !keepLocales.has(entry.name)
-    })
+    step('Copiando Node (motor)')
+    // node.exe fijado (nodejs.org, v22.24.0); --node o EMPI_NODE_EXE lo sustituyen
+    const pinned = path.join(here, 'vendor', 'node-v22.24.0', 'node.exe')
+    const node = path.resolve(value('node', process.env.EMPI_NODE_EXE || (fs.existsSync(pinned) ? pinned : process.execPath)))
+    if (!fs.existsSync(node)) fail(`node.exe was not found at ${node} (use --node or EMPI_NODE_EXE).`)
+    fs.mkdirSync(path.join(stage, 'runtime'), { recursive: true })
+    fs.copyFileSync(node, path.join(stage, 'runtime', 'node.exe'))
+    console.log(`    ${node}  ${spawnSync(node, ['--version'], { encoding: 'utf8' }).stdout.trim()}  sha256 ${crypto.createHash('sha256').update(fs.readFileSync(node)).digest('hex')}`)
 
-    step('Comprobando que la ventana de inicio de sesion abre con el Electron empaquetado')
-    await checkSignInWindow(stage)
+    if (!flag('sin-electron')) {
+        step('Copiando Electron (respaldo de la ventana de inicio de sesion)')
+        const electronDist = path.join(repo, 'node_modules', 'electron', 'dist')
+        if (!fs.existsSync(path.join(electronDist, 'electron.exe'))) fail('node_modules/electron is missing. Run npm install.')
+        // Only the languages the launcher speaks. resources/default_app.asar STAYS: without it this Electron starts and dies at once when
+        // it is asked to run the sign-in helper, so adding an account or signing out "did nothing" in the installed launcher (found in
+        // 3.3.0; the development launcher runs the full Electron from node_modules, which is why it never showed there).
+        const keepLocales = new Set(['en-US.pak', 'es.pak', 'es-419.pak'])
+        copyTree(electronDist, path.join(stage, 'runtime'), {
+            skip: (source, entry) => entry.isFile() && path.basename(path.dirname(source)) === 'locales' && !keepLocales.has(entry.name)
+        })
+
+        step('Comprobando que la ventana de inicio de sesion abre con el Electron empaquetado')
+        await checkSignInWindow(stage)
+    }
 
     const size = (dir) => { let total = 0; for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const p = path.join(dir, e.name); total += e.isDirectory() ? size(p) : fs.statSync(p).size } return total }
     const stageBytes = size(stage)

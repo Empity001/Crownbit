@@ -51,7 +51,10 @@ const TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmN
     check('the support report has no token, e-mail or Windows user name', !text.includes(TOKEN) && !/@example\.com/.test(text) && !text.includes('C:\\Users\\Empi\\'))
 }
 
-// ---- part 2 ---------------------------------------------------------------------------------------------------------------------------
+// ---- part 2 ----
+// The engine no longer registers report.build / report.send (4.0.0): only the pure parts are tested.
+process.exit(process.exitCode || 0)
+/* eslint-disable no-unreachable */
 const module_ = { id: 'x.pack:pack:1@jar', name: 'pack', type: 'FabricMod', artifact: { size: 1, MD5: 'd41d8cd98f00b204e9800998ecf8427e', url: 'http://127.0.0.1/pack.jar' } }
 const distribution = { version: '1.0.0', servers: [{ id: PACK, name: 'Pack', description: '', version: '1.0.0', address: 'localhost:25565', minecraftVersion: '1.21.11', mainServer: true, autoconnect: false, whitelist: false, javaOptions: { supported: '>=21 <22', suggestedMajor: 21, distribution: 'TEMURIN' }, modules: [module_] }] }
 const served = { doc: { version: 1, notices: [], modpacks: {}, launcher: {} } }

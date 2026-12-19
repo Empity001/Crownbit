@@ -248,7 +248,6 @@ public partial class HomeView : UserControl
         if (pack != null)
         {
             var pills = new List<UIElement> { Fmt.Pill(pack.MinecraftVersion), Fmt.Pill($"v{pack.Version}") };
-            if (host?.MainServer == true || pack.MainServer) pills.Add(Fmt.Pill("PRINCIPAL", Fmt.Res("AccentInkBrush"), Fmt.Res("AccentBrush")));
             if (pack.Whitelist) pills.Add(Fmt.Pill("WHITELIST", Fmt.Res("WarnBrush")));
             for (var i = 0; i < pills.Count; i++) Pills.Children.Insert(i, pills[i]);
             if (chip != null && !Pills.Children.Contains(chip)) Pills.Children.Add(chip);
@@ -327,9 +326,7 @@ public partial class HomeView : UserControl
     {
         var everyServer = _l.Distro?.Servers ?? [];
         // a modpack that is another one's profile is shown inside that one, not on its own
-        // and the main modpack is always the first one (the engine already sends it first; this keeps it so whatever arrives)
-        var mainId = _l.Distro?.MainServer;
-        var servers = everyServer.Where(s => s.ProfileOf == null).OrderBy(s => s.Id == mainId ? 0 : 1).ToList();
+        var servers = everyServer.Where(s => s.ProfileOf == null).ToList();
         var key = string.Join("|", servers.Select(s => $"{s.Id}:{s.Name}:{PlayingLabel(s, everyServer)}:{UnreadDot(s.Id) != null}"));
         if (key == _railKey)
         {

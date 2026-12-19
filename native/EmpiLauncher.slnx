@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Crownbit.App/Crownbit.App.csproj" />
     <Project Path="src/EmpiLauncher.App/EmpiLauncher.App.csproj" />
     <Project Path="src/EmpiLauncher.Ipc/EmpiLauncher.Ipc.csproj" />
   </Folder>

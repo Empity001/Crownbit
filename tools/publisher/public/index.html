@@ -4,40 +4,33 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="dark">
-    <title>Empi Publisher</title>
+    <title>Crownbit Publisher</title>
+    <link rel="icon" type="image/png" href="/ui/corona.png">
     <link rel="stylesheet" href="/style.css">
     <link rel="stylesheet" href="/workbench.css">
+    <link rel="stylesheet" href="/pixel.css">
 </head>
 <body>
-    <canvas id="life" class="life" aria-hidden="true"></canvas>
     <div id="offline" class="offline" role="alert" hidden>El Publisher se cerró. Ábrelo de nuevo con su acceso directo y recarga esta página.</div>
 
     <div class="shell">
     <!-- the rail: where you are, always one press away -->
     <nav class="rail" aria-label="Secciones">
-        <!-- a dot-matrix E; one row slipped sideways, one dot lit -->
-        <svg class="logo" viewBox="0 0 20 28" aria-hidden="true" fill="currentColor">
-            <g><circle cx="2" cy="2" r="1.6"/><circle cx="6" cy="2" r="1.6"/><circle cx="10" cy="2" r="1.6"/><circle cx="14" cy="2" r="1.6"/><circle cx="18" cy="2" r="1.6"/>
-            <circle cx="2" cy="6" r="1.6"/><circle cx="2" cy="10" r="1.6"/>
-            <circle cx="2" cy="14" r="1.6"/><circle cx="6" cy="14" r="1.6"/><circle cx="10" cy="14" r="1.6"/><circle cx="14" cy="14" r="1.6"/>
-            <circle cx="2" cy="18" r="1.6"/><circle cx="2" cy="22" r="1.6"/>
-            <circle cx="2" cy="26" r="1.6"/><circle cx="6" cy="26" r="1.6"/><circle cx="10" cy="26" r="1.6"/><circle cx="14" cy="26" r="1.6"/></g>
-            <circle cx="18" cy="26" r="1.6" fill="#ff3d8b"/>
-        </svg>
+        <img class="logo" src="/ui/corona.png" width="48" height="48" alt="" aria-hidden="true">
         <div class="tabs" id="mainTabs" data-axis="y">
             <button class="tab active" data-tab="packs" aria-current="page"><span data-icon="package"></span><span class="tab-label">Modpacks</span></button>
             <button class="tab" data-tab="launcher"><span data-icon="rocket"></span><span class="tab-label">Launcher</span></button>
-            <button class="tab" data-tab="notices"><span data-icon="bell"></span><span class="tab-label">Avisos</span></button>
+            <button class="tab" data-tab="notices"><span data-icon="bell"></span><span class="tab-label">Novedades</span></button>
         </div>
         <div class="rail-foot">
-            <button class="icon-btn" id="lifeBtn" aria-pressed="true" aria-label="Movimiento del fondo" title="Movimiento" data-icon="wave"></button>
+            <button class="icon-btn" id="lifeBtn" hidden aria-pressed="true" aria-label="Movimiento del fondo" title="Movimiento" data-icon="wave"></button>
             <button class="icon-btn" id="settingsBtn" aria-label="Ajustes" title="Ajustes" data-icon="sliders"></button>
         </div>
     </nav>
 
     <div class="workspace">
     <header class="topbar">
-        <div class="brand"><span>Empi Publisher</span></div>
+        <div class="brand"><span>Crownbit Publisher</span></div>
         <div class="crumb" id="crumb" aria-live="polite"></div>
         <button class="cmd-trigger" id="cmdBtn" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K">
             <span data-icon="search"></span><span class="cmd-text">Buscar modpack o acción</span><kbd>Ctrl K</kbd>
@@ -162,25 +155,12 @@
             <h2>Ajustes</h2>
             <p class="muted">Normalmente no hace falta tocar nada; solo si mueves las carpetas de sitio.</p>
             <label>Carpeta del launcher <input id="launcherRepoPath"></label>
-            <label>Carpeta del repositorio EmpiPacks <input id="empiPacksRepoPath"></label>
+            <label>Carpeta del repositorio Crownpacks <input id="empiPacksRepoPath"></label>
             <label>Carpeta de Nebula <input id="nebulaProjectPath"></label>
             <label>Carpeta de trabajo de Nebula (ROOT) <input id="nebulaRootPath"></label>
             <label>GitHub del launcher <input id="launcherGithubRepo"></label>
-            <label>GitHub de EmpiPacks <input id="empiPacksGithubRepo"></label>
+            <label>GitHub de Crownpacks <input id="empiPacksGithubRepo"></label>
             <label>Archivos grandes: a Release desde (MB) <input id="largeFileThresholdMb" type="number" min="5"></label>
-            <div class="dot-setting">
-                <span class="label">Color de los puntos y las ondas del fondo</span>
-                <p class="muted">El gris es el de siempre. Cuando una onda rosa se cruza con la tuya, los puntos se mezclan. Se guarda en este navegador.</p>
-                <div id="dotColor"></div>
-            </div>
-            <div class="dot-setting">
-                <span class="label" id="dotOpacityLabel">Intensidad del fondo</span>
-                <p class="muted">Baja el porcentaje para un fondo más calmado: los puntos y las ondas se ven más tenues, sin cambiar cómo se mueven. Se guarda en este navegador.</p>
-                <div class="range-row">
-                    <input type="range" id="dotOpacity" min="10" max="100" step="5" value="100" aria-labelledby="dotOpacityLabel">
-                    <output id="dotOpacityValue" class="tnum" for="dotOpacity">100 %</output>
-                </div>
-            </div>
             <div class="dialog-actions">
                 <button type="button" class="btn" id="settingsCancel">Cancelar</button>
                 <button type="submit" class="btn paper">Guardar</button>
@@ -199,6 +179,7 @@
     <script src="/life.js"></script>
     <script src="/picker.js"></script>
     <script src="/profiles.js"></script>
+    <script src="/minimd.js"></script>
     <script src="/notices.js"></script>
     <script src="/app.js"></script>
 </body>

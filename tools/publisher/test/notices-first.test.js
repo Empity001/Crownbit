@@ -11,6 +11,7 @@ const { execFileSync } = require('child_process')
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'publisher-avisos-first-'))
 process.env.EMPI_PUBLISHER_HOME = home   // before anything loads lib/config.js
 const notices = require('../lib/notices')
+require('../lib/gh').latestTag = async () => 'v9.0.0'   // never ask GitHub from a test
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
 const remote = path.join(home, 'remote.git')

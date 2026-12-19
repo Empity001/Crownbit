@@ -59,10 +59,10 @@ const state = {
     files: null,
     packsStatus: { compiled: null, stale: false },
     launcher: null,
+    minVersion: { saved: '', draft: null },   // lives with the notices (avisos.json), shown in the Launcher tab
+    whitelists: {},
+    whitelistName: '',
     launcherChoice: 'patch',
-    // Pendientes: the style this release switches on (null: a normal update), and the notes it filled in (so they follow the version)
-    launcherStyle: null,
-    styleNotes: '',
     notes: '',
     commitMessage: '',
     running: null,
@@ -71,7 +71,53 @@ const state = {
 
 // ------------------------------------------------------------------ helpers
 
+// Iconos del launcher pixel: PNG 16x16 mostrados a 32 px (enteros), glifos PIX de rectangulos (1 celda = --p), y el SVG de siempre como reserva.
+const PNG_ICONS = { sliders: 'ajustes', package: 'mods', rocket: 'launcher', bell: 'avisos', alert: 'aviso', folder: 'carpeta', x: 'cerrar', refresh: 'reparar', file: 'detalle' }
+const PIX_ALIAS = { search: 'lupa', upload: 'subir', send: 'subir', check: 'palomita', checkCircle: 'palomita', shieldCheck: 'palomita', chevronRight: 'der', chevronDown: 'abajo', external: 'externo', arrowUpRight: 'externo' }
+const PIX = {
+    der: ['X...', 'XX..', '.XX.', '..XX', '.XX.', 'XX..', 'X...'],
+    abajo: ['X.....X', 'XX...XX', '.XX.XX.', '..XXX..', '...X...'],
+    lupa: ['.XXX..', 'X...X.', 'X...X.', 'X...X.', '.XXX..', '....XX', '.....X'],
+    subir: ['..X..', '.XXX.', 'X.X.X', '..X..', '..X..'],
+    palomita: ['.....X', '....X.', 'X..X..', '.XX...'],
+    plus: ['..X..', '..X..', 'XXXXX', '..X..', '..X..'],
+    trash: ['.XXX.', 'XXXXX', '.X.X.', '.X.X.', '.X.X.', '.XXX.'],
+    externo: ['..XXXX', '....XX', '...X.X', '..X..X', '.X....', 'X.....'],
+    lock: ['.XXX.', 'X...X', 'X...X', 'XXXXX', 'XX.XX', 'XXXXX'],
+    unlock: ['.XXX.', 'X....', 'X....', 'XXXXX', 'XX.XX', 'XXXXX'],
+    image: ['XXXXXX', 'X...XX', 'X.X..X', 'XX.X.X', 'XXXXXX']
+}
+function pixIcon(name) {
+    const m = PIX[name], cols = m[0].length
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    svg.setAttribute('viewBox', `0 0 ${cols} ${m.length}`)
+    svg.setAttribute('class', 'i pix')
+    svg.setAttribute('aria-hidden', 'true')
+    svg.setAttribute('fill', 'currentColor')
+    svg.setAttribute('shape-rendering', 'crispEdges')
+    svg.style.width = `calc(var(--p, 3px) * ${cols})`
+    svg.style.height = `calc(var(--p, 3px) * ${m.length})`
+    m.forEach((row, y) => [...row].forEach((v, x) => {
+        if (v !== 'X') return
+        const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+        r.setAttribute('x', x); r.setAttribute('y', y); r.setAttribute('width', 1); r.setAttribute('height', 1)
+        svg.append(r)
+    }))
+    return svg
+}
+
 function icon(name) {
+    if (PNG_ICONS[name]) {
+        const img = document.createElement('img')
+        img.className = 'i ico'
+        img.src = `/ui/${PNG_ICONS[name]}.png`
+        img.alt = ''
+        img.setAttribute('aria-hidden', 'true')
+        img.width = 32; img.height = 32
+        return img
+    }
+    const glyph = PIX_ALIAS[name] || name
+    if (PIX[glyph]) return pixIcon(glyph)
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
     svg.setAttribute('viewBox', '0 0 24 24')
     svg.setAttribute('fill', 'none')
@@ -364,16 +410,44 @@ async function refreshStatus() {
 
 async function refreshLauncher() {
     const first = !state.launcher
+    refreshMinVersion().catch((err) => toast(err.message, true))
     state.launcher = await api('/api/launcher')
-    // a style build compiled earlier and not sent yet: the page comes back with that style picked, so Enviar is right there
-    const build = state.launcher.build
-    if (first && build && !build.sent && build.style && !state.launcherStyle) {
-        state.launcherStyle = build.style
-        state.notes = state.styleNotes = build.notes || ''
-        const info = state.launcher
-        const choice = ['patch', 'minor', 'major'].find((k) => info.next[k] === build.version) || (info.version === build.version ? 'same' : null)
-        if (choice) state.launcherChoice = choice
-    }
+}
+
+async function refreshMinVersion() {
+    state.minVersion.saved = (await api('/api/notices')).launcher.minVersion || ''
+    if (state.launcher) renderLauncher()
+}
+
+/** Asks before saving a minimum that the published launcher does not reach (publishing would refuse it: lib/notices.js). */
+function confirmMinVersion(wanted) {
+    if (!/^\d+\.\d+\.\d+$/.test(wanted)) return true   // empty removes it; anything else the server refuses with its sentence
+    const latest = ((state.launcher && state.launcher.latestTag) || '').replace(/^v/, '')
+    if (!latest) return confirm(`No pude comprobar cuál es la última versión publicada. Si la ${wanted} no está publicada, nadie podrá jugar. ¿Guardar de todos modos?`)
+    const a = wanted.split('.').map(Number), b = latest.split('.').map(Number)
+    const higher = [0, 1, 2].map((i) => a[i] - (b[i] || 0)).find((d) => d !== 0) > 0
+    return !higher || confirm(`La última versión publicada es ${latest}. Con ${wanted} nadie podría jugar, y no se podrá publicar hasta que la ${wanted} esté publicada. ¿Guardar de todos modos?`)
+}
+
+async function saveMinVersion() {
+    const wanted = state.minVersion.draft ?? state.minVersion.saved
+    if (!confirmMinVersion(wanted)) return
+    try {
+        const { launcher } = await api('/api/notices/access', { method: 'POST', body: { launcher: { minVersion: wanted } } })
+        state.minVersion = { saved: launcher.minVersion || '', draft: null }
+        toast('Versión mínima guardada. Sale a los jugadores con «Publicar cambios», en Novedades.')
+        renderLauncher()
+    } catch (err) { toast(err.message, true) }
+}
+
+function minVersionModule() {
+    return h('section', { class: 'module span2' },
+        h('div', { class: 'module-head' }, h('h2', {}, 'Versión mínima del launcher')),
+        h('p', { class: 'muted' }, 'Quien tenga una versión anterior no puede jugar hasta actualizar. Para pasar a todos de la 3.10.2 a la 4.0.0, pon 4.0.0 cuando esa versión ya esté publicada: antes, nadie podría jugar. Vacía, no se le exige a nadie.'),
+        h('div', { class: 'nx-add', style: 'margin-top:14px' },
+            h('input', { id: 'minVersion', placeholder: '4.0.0', 'aria-label': 'Versión mínima del launcher', value: state.minVersion.draft ?? state.minVersion.saved, oninput: (event) => { state.minVersion.draft = event.target.value.trim() }, onkeydown: (event) => { if (event.key === 'Enter') saveMinVersion() } }),
+            h('button', { class: 'btn small', onclick: saveMinVersion }, 'Guardar')),
+        h('small', { class: 'muted' }, 'Se guarda en esta PC y sale a los jugadores con «Publicar cambios», en Novedades.'))
 }
 
 async function refreshAll() {
@@ -417,7 +491,7 @@ function render() {
     renderCrumb()
 }
 
-const VIEW_NAMES = { packs: 'Modpacks', launcher: 'Launcher', notices: 'Avisos' }
+const VIEW_NAMES = { packs: 'Modpacks', launcher: 'Launcher', notices: 'Novedades' }
 
 /** Top bar: which section, and for Modpacks which modpack (or the new one being made). */
 function renderCrumb() {
@@ -445,8 +519,7 @@ function renderStatus() {
                 h('span', { class: 'stage', 'aria-hidden': 'true' }, ...[0, 1, 2].map((i) => h('i', { class: i < stageOfLauncher ? 'on' : i === stageOfLauncher ? 'next' : '' })))),
             row('En tu código', info ? `v${info.version}` : '-'),
             row('Publicada', info ? (info.latestTag || 'nunca') : '-'),
-            row('Se publicará', info ? `v${launcherVersion()}` : '-'),
-            row('Instalador', !info ? '-' : build ? (build.sent ? 'enviado' : 'listo') : 'sin compilar')
+            row('Se publicará', info ? `v${launcherVersion()}` : '-')
         ])
         return
     }
@@ -504,7 +577,6 @@ function renderPackList() {
 function packFlags(pack) {
     const flags = []
     if (pack.active === false) flags.push(h('span', { class: 'flag off' }, 'Desactivado'))
-    if (pack.mainServer) flags.push(h('span', { class: 'flag main' }, 'Principal'))
     if (pack.whitelist) flags.push(h('span', { class: 'flag wl' }, 'Whitelist'))
     // in the launcher it is shown inside another modpack, as one of its profiles (it is still published and edited here as any other)
     if (pack.profileOf) {
@@ -574,7 +646,7 @@ function renderPackDetail() {
         return
     }
 
-    const tabs = [['settings', 'Ajustes'], ['appearance', 'Apariencia'], ['protection', 'Protección'], ['mods', `Mods (${modCount})`], ['files', 'Archivos'], ['profiles', 'Perfiles']]
+    const tabs = [['settings', 'Ajustes'], ['appearance', 'Apariencia'], ['protection', 'Protección'], ['mods', `Mods (${modCount})`], ['files', 'Archivos'], ['profiles', 'Perfiles'], ['whitelist', whitelistLabel(pack)]]
 
     box.replaceChildren(
         h('div', { class: 'cockpit' },
@@ -588,8 +660,6 @@ function renderPackDetail() {
                     pack.meta.description ? h('p', { class: 'muted' }, pack.meta.description) : null),
                 h('button', { class: 'icon-btn', title: 'Abrir la carpeta del modpack', 'aria-label': 'Abrir la carpeta del modpack', onclick: () => openFolder('root') }, icon('folder'))),
             h('div', { class: 'head-toggles' },
-                headToggle('main', 'Servidor principal', pack.mainServer, (value) => setFlag(pack, 'mainServer', value),
-                    'El que se abre primero en el launcher. Solo puede haber uno: al marcar este, se lo quita al anterior.'),
                 headToggle('wl', 'Whitelist', pack.whitelist, (value) => setFlag(pack, 'whitelist', value),
                     'Avisa a los jugadores de que este servidor solo deja entrar a quien esté en la lista.'),
                 headToggle('', 'Publicado', true, () => setActive(pack.id, false),
@@ -601,13 +671,13 @@ function renderPackDetail() {
         modsField(pack, modCount)),
         h('div', { class: 'subtabs', role: 'tablist' },
             ...tabs.map(([id, label]) => h('button', {
-                class: 'subtab', role: 'tab', 'aria-selected': String(state.subtab === id),
+                class: 'subtab', role: 'tab', 'data-sub': id, 'aria-selected': String(state.subtab === id),
                 onclick: () => { state.subtab = id; renderPackDetail(); Life?.enter($('#packContent'), ':scope > :not(.cockpit):not(.subtabs)', 70) }
             }, label))),
         state.subtab === 'settings' ? settingsForm(pack)
             : state.subtab === 'appearance' ? appearanceView(pack)
                 : state.subtab === 'protection' ? protectionView(pack)
-                    : state.subtab === 'mods' ? modsView(pack) : state.subtab === 'profiles' ? profilesView() : filesView())
+                    : state.subtab === 'mods' ? modsView(pack) : state.subtab === 'profiles' ? profilesView() : state.subtab === 'whitelist' ? whitelistView(pack) : filesView())
 
     Life?.ink($('.subtabs'), 'sub', '.subtab[aria-selected="true"]', 0)
     if (state.subtab === 'settings') fillLoaderVersions(pack)
@@ -615,6 +685,51 @@ function renderPackDetail() {
     if (state.subtab === 'protection') loadProtection()
     if (state.subtab === 'files') loadFiles()
     if (state.subtab === 'profiles') loadProfiles()
+    if (state.subtab === 'whitelist' || !state.whitelists[pack.id]) loadWhitelist(pack)
+}
+
+// ------------------------------------------------------------------ whitelist
+
+const whitelistLabel = (pack) => `Whitelist (${(state.whitelists[pack.id] || []).length})`
+
+async function loadWhitelist(pack) {
+    let names
+    try { names = (await api(`/api/whitelist/${encodeURIComponent(pack.id)}`)).names } catch (err) { toast(err.message, true); return }
+    const changed = JSON.stringify(names) !== JSON.stringify(state.whitelists[pack.id])
+    state.whitelists[pack.id] = names
+    if (!changed || !state.pack || state.pack.id !== pack.id) return
+    // from another subtab only the number changes: nothing being typed there is redrawn
+    if (state.subtab === 'whitelist') renderPackDetail()
+    else { const tab = $('.subtab[data-sub="whitelist"]'); if (tab) tab.textContent = whitelistLabel(pack) }
+}
+
+function whitelistView(pack) {
+    const names = state.whitelists[pack.id]
+    const base = `/api/whitelist/${encodeURIComponent(pack.id)}`
+    const change = async (path, options, message) => {
+        try {
+            const before = new Set((state.whitelists[pack.id] || []).map((p) => p.uuid))
+            const list = await api(path, options)
+            state.whitelists[pack.id] = list
+            if (options.method === 'POST') state.whitelistName = ''
+            toast(message(list.find((p) => !before.has(p.uuid))))
+            renderPackDetail()
+        } catch (err) { toast(err.message, true) }
+    }
+    const add = () => change(base, { method: 'POST', body: { name: state.whitelistName } }, (p) => `${p ? p.name : 'Jugador'} agregado. Sale a los jugadores con «Publicar cambios».`)
+    const chip = (p) => h('span', { class: 'chip' }, p.name, h('button', { class: 'chip-x', title: 'Quitar', 'aria-label': `Quitar a ${p.name}`, onclick: () => change(`${base}/${p.uuid}`, { method: 'DELETE' }, () => `${p.name} quitado. Sale a los jugadores con «Publicar cambios».`) }, '×'))
+    return h('section', { class: 'module nx-whitelist' },
+        h('div', { class: 'module-head' }, h('h2', {}, 'Whitelist')),
+        h('p', { class: 'muted' }, pack.whitelist ? 'La whitelist está prendida: en Crownbit solo juegan los de esta lista.' : 'La whitelist está apagada: entra cualquiera. La lista se guarda para cuando la prendas.'),
+        h('p', { class: 'muted' }, 'Se prende y se apaga arriba, en «Whitelist». Ese botón sale a los jugadores con Compilar y Enviar.'),
+        !names ? h('p', { class: 'muted' }, 'Cargando la lista…') : names.length ? h('div', { class: 'chips' }, names.map(chip)) : h('p', { class: 'muted' }, 'Todavía no hay nadie en la lista.'),
+        pack.whitelist && names && !names.length ? h('p', { class: 'note' }, 'Ojo: la whitelist está prendida y la lista está vacía. En Crownbit nadie podría jugar este modpack, ni tú.') : null,
+        h('div', { class: 'nx-add' },
+            h('input', { placeholder: 'Nombre de Minecraft', maxlength: 16, 'aria-label': 'Nombre de Minecraft', value: state.whitelistName, oninput: (e) => { state.whitelistName = e.target.value }, onkeydown: (e) => { if (e.key === 'Enter') add() } }),
+            h('button', { class: 'btn small', onclick: add }, 'Agregar')),
+        h('small', { class: 'muted' }, 'No se publican los nombres, pero quien ya sepa el nombre de alguien sí podría comprobar si está en la lista.'),
+        h('small', { class: 'muted' }, 'El launcher 3.10.2 no revisa esta lista; solo la respeta Crownbit 4.0.0 o posterior.'),
+        h('div', { class: 'nx-actions' }, h('button', { class: 'btn paper', disabled: !!state.running, onclick: nuPublish }, withIcon('upload', 'Publicar cambios'))))
 }
 
 /** A data capsule: the label small, the value in dot-matrix, a line under it. The tone is halftone dots pooled in a corner. */
@@ -663,7 +778,7 @@ function headToggle(kind, label, pressed, onChange, hint) {
 async function setFlag(pack, key, value) {
     try {
         await api(`/api/packs/${encodeURIComponent(pack.id)}/meta`, { method: 'POST', body: { [key]: value } })
-        toast(key === 'mainServer' ? (value ? `${pack.name} es ahora el servidor principal` : 'Ya no es el principal') : (value ? 'Marcado con whitelist' : 'Sin whitelist'))
+        toast(value ? 'Marcado con whitelist' : 'Sin whitelist')
         await refreshAll()
     } catch (err) {
         toast(err.message, true)
@@ -672,12 +787,12 @@ async function setFlag(pack, key, value) {
 
 async function setActive(id, active) {
     try {
-        const result = await api(`/api/packs/${encodeURIComponent(id)}/active`, { method: 'POST', body: { active } })
+        await api(`/api/packs/${encodeURIComponent(id)}/active`, { method: 'POST', body: { active } })
         state.selectedId = id
         state.subtab = 'settings'
         toast(active
             ? 'Modpack activado. Compila y envía para publicarlo.'
-            : `Modpack desactivado. Compila y envía para retirarlo de los jugadores.${result.promoted ? ` ${result.promoted} pasa a ser el principal.` : ''}`)
+            : `Modpack desactivado. Compila y envía para retirarlo de los jugadores.`)
         await refreshAll()
     } catch (err) {
         toast(err.message, true)
@@ -770,7 +885,7 @@ function settingsForm(pack) {
                     h('small', { class: 'muted' }, 'Automático elige el Java según la versión de Minecraft al Compilar (17 para 1.17-1.20.4, 21 para 1.20.5-1.21.x, 25 para 26.x en adelante). Elige uno a mano solo si sabes que este modpack necesita otra cosa.')))),
         h('section', { class: 'module' }, head('Opciones'),
             h('div', { class: 'checks' },
-                // "Servidor principal", "Whitelist" and "Publicado" live in the head of the modpack and save at once.
+                // "Whitelist" and "Publicado" live in the head of the modpack and save at once.
                 ...[['autoconnect', 'Conectar solo']].map(([key, label]) =>
                     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: value(key, !!meta[key]), onchange: set(key) }), label)))),
         h('section', { class: 'module span2' }, head('Memoria'),
@@ -1371,7 +1486,7 @@ function renderPipeline() {
     const busy = !!state.running
     const dock = $('#pipeline')
     const footer = $('#pipelineSteps')
-    dock.hidden = state.tab === 'notices'   // Avisos has its own publish button
+    dock.hidden = state.tab === 'notices'   // Novedades has its own publish button
     if (state.tab === 'notices') return
 
     if (state.tab === 'packs') {
@@ -1413,7 +1528,7 @@ function renderPipeline() {
     }
 
     const info = state.launcher
-    // A compiled installer only counts if it is the version, the kind and the style currently chosen above.
+    // A compiled installer only counts if it is the version currently chosen above.
     const build = matchingBuild()
     const other = info && info.build && !build ? info.build : null
     const canSend = !!build && !build.sent
@@ -1422,7 +1537,7 @@ function renderPipeline() {
         connector(true),
         step(2, { done: !!build, current: !build },
             h('button', { class: `btn ${build ? '' : 'primary'} big`, disabled: busy || !info, onclick: compileLauncher }, withIcon('package', build ? 'Compilar de nuevo' : 'Compilar')),
-            h('span', { class: 'hint tnum' }, build ? `Instalador v${build.version} listo (${formatSize(build.size)})` : other && other.version === launcherVersion() && other.kind === launcherKind() ? `El compilado es ${other.style ? `del estilo ${styleName(other.style)}` : 'de una actualización sin estilo'}; compila otra vez` : other ? `Hay uno ${other.kind === 'native' ? 'nativo' : 'clásico'} de v${other.version}; para v${launcherVersion()} (${launcherKind() === 'native' ? 'nativo' : 'clásico'}) compila otra vez` : 'Genera el instalador (unos minutos)')),
+            h('span', { class: 'hint tnum' }, build ? `Listo: v${build.version} (${formatSize(build.size)})` : other ? `Hay uno compilado de v${other.version}; para v${launcherVersion()} compila otra vez` : 'Genera la actualización (unos minutos)')),
         connector(!!build),
         step(3, { done: !!build && build.sent, current: canSend },
             h('button', { class: `btn ${canSend ? 'primary' : ''} big`, disabled: busy || !canSend, onclick: sendLauncher }, withIcon('send', 'Enviar')),
@@ -1456,59 +1571,10 @@ function launcherVersion() {
     return state.launcherChoice === 'same' ? info.version : info.next[state.launcherChoice]
 }
 
-/**
- * The compiled installer, if it is the one the choices above describe: same version, same kind and, until it is sent, the same style
- * (a build made for Oleaje is not the build for a normal update of the same number).
- */
+/** The compiled installer, if it is of the version chosen above. */
 function matchingBuild() {
-    const info = state.launcher
-    const build = info && info.build
-    if (!build || build.version !== launcherVersion() || build.kind !== launcherKind()) return null
-    return build.sent || (build.style || null) === (state.launcherStyle || null) ? build : null
-}
-
-function styleName(id) {
-    const style = state.launcher && (state.launcher.styles || []).find((s) => s.id === id)
-    return style ? style.name : id
-}
-
-/** A style's release notes, with the version they will go out in. */
-function styleNotes(style) {
-    return (style.notes || '').replace(/\{version\}/g, launcherVersion())
-}
-
-/**
- * Picks a style from Pendientes (or none): its notes fill "Qué cambia" unless the author already wrote something of their own there,
- * and a style is something new, so the version moves to "Menor" when it was on "Parche".
- */
-function chooseStyle(id) {
-    const info = state.launcher
-    const style = id && (info.styles || []).find((s) => s.id === id)
-    const untouched = !state.notes.trim() || state.notes === state.styleNotes
-    state.launcherStyle = style ? style.id : null
-    if (style && state.launcherChoice === 'patch') state.launcherChoice = 'minor'
-    state.styleNotes = style ? styleNotes(style) : ''
-    if (untouched) state.notes = state.styleNotes
-    renderLauncher()
-    renderPipeline()
-    renderStatus()
-}
-
-/** The version changed: notes that came from a style follow it (they name the version in their title). */
-function refreshStyleNotes() {
-    const style = state.launcherStyle && (state.launcher.styles || []).find((s) => s.id === state.launcherStyle)
-    if (!style) return
-    const fresh = styleNotes(style)
-    if (state.notes === state.styleNotes) state.notes = fresh
-    state.styleNotes = fresh
-}
-
-/** Which installer is built: the native (WPF) launcher or the classic (Electron) one. Defaults to what the last build was, or native. */
-function launcherKind() {
-    const info = state.launcher
-    if (!info) return 'native'
-    const wanted = state.launcherKind || info.kind
-    return info.kinds && info.kinds[wanted] ? wanted : Object.keys(info.kinds || {}).find((k) => info.kinds[k]) || 'classic'
+    const build = state.launcher && state.launcher.build
+    return build && build.version === launcherVersion() ? build : null
 }
 
 function renderLauncher() {
@@ -1519,14 +1585,9 @@ function renderLauncher() {
         return
     }
 
-    const kindChoice = (id, title, detail) => h('button', {
-        class: 'choice', role: 'radio', 'aria-checked': String(launcherKind() === id), disabled: !(info.kinds && info.kinds[id]),
-        onclick: () => { state.launcherKind = id; renderLauncher(); renderPipeline() }
-    }, h('b', {}, title), h('span', {}, detail))
-
     const choice = (id, title, detail) => h('button', {
         class: 'choice', role: 'radio', 'aria-checked': String(state.launcherChoice === id),
-        onclick: () => { state.launcherChoice = id; refreshStyleNotes(); renderLauncher(); renderPipeline() }
+        onclick: () => { state.launcherChoice = id; renderLauncher(); renderPipeline() }
     }, h('b', {}, id === 'same' ? info.version : info.next[id]), h('span', {}, `${title} · ${detail}`))
 
     const chosen = matchingBuild()
@@ -1550,7 +1611,6 @@ function renderLauncher() {
                 capsule('Publicada en GitHub', info.latestTag || '-'),
                 capsule('Sin subir', String(info.dirty), info.dirty > 0 ? 'archivos modificados' : 'nada pendiente'),
                 capsule('Se publicará', `v${launcherVersion()}`))),
-        pendingStyles(info),
         h('section', { class: 'module' },
             h('div', { class: 'module-head' }, h('h2', {}, 'Versión nueva')),
             h('p', { class: 'muted' }, 'Cuánto cambia el número decide cómo se presenta la actualización.'),
@@ -1559,72 +1619,33 @@ function renderLauncher() {
                 choice('minor', 'Menor', 'cosas nuevas'),
                 choice('major', 'Mayor', 'cambio grande'),
                 choice('same', 'La misma', 'reintentar')),
-            info.dirty > 0 ? h('p', { class: 'note' }, icon('alert'), `Tienes ${plural(info.dirty, 'archivo modificado', 'archivos modificados')} en el código: se subirán junto con esta versión.`) : null),
+            info.dirty > 0 ? h('p', { class: 'note' }, icon('alert'), `Tienes ${plural(info.dirty, 'archivo modificado', 'archivos modificados')} en el código: se subirán junto con esta versión.`) : null,
+        notOffered ? h('p', { class: 'note' }, icon('alert'), `Los launchers solo se actualizan a una versión MAYOR que la publicada (${info.latestTag}). Con ${launcherVersion()} nadie recibirá esta actualización: elige Parche, Menor o Mayor.`) : null),
         h('section', { class: 'module' },
             h('div', { class: 'module-head' }, h('h2', {}, 'Qué cambia')),
             h('p', { class: 'muted' }, 'Se muestra en la página de la versión en GitHub. Puedes dejarlo vacío.'),
             h('textarea', { style: 'margin-top:14px', placeholder: '- Arreglado el login\n- Nuevo fondo', 'aria-label': 'Qué cambia en esta versión', oninput: (event) => { state.notes = event.target.value } }, state.notes)),
-        h('section', { class: 'module span2' },
-            h('div', { class: 'module-head' }, h('h2', {}, 'Instalador')),
-            h('p', { class: 'muted' }, 'El nativo es el launcher nuevo (ligero, en WPF). El clásico es el de Electron, por si hay que volver atrás.'),
-            h('div', { class: 'version-choices', role: 'radiogroup', 'aria-label': 'Tipo de instalador', style: 'margin-top:14px' },
-                kindChoice('native', 'Nativo', 'WPF + motor · recomendado'),
-                kindChoice('classic', 'Clásico', 'Electron · el de antes')),
-            launcherKind() === 'native' && info.migrates ? h('p', { class: 'note' }, icon('alert'), 'Los jugadores que todavía tienen el launcher viejo (Electron) recibirán este instalador como actualización: se les instala el nuevo y se les quita el viejo, y conservan sus cuentas, mods e instancias.') : null,
-            notOffered ? h('p', { class: 'note' }, icon('alert'), `Los launchers solo se actualizan a una versión MAYOR que la publicada (${info.latestTag}). Con ${launcherVersion()} nadie recibirá esta actualización: elige Parche, Menor o Mayor.`) : null),
         chosen ? h('section', { class: 'module span2' },
             h('div', { class: 'build-row' }, icon('checkCircle'),
                 h('span', { class: 'tnum' }, h('b', {}, chosen.name), ` · ${formatSize(chosen.size)} · ${ago(chosen.at)}`),
-                h('span', {}, chosen.sent ? 'Ya está publicado en GitHub.' : 'Listo: pulsa “Enviar” abajo para publicarlo.'))) : null
+                h('span', {}, chosen.sent ? 'Ya está publicado en GitHub.' : 'Listo: pulsa “Enviar” abajo para publicarlo.'))) : null,
+        minVersionModule()
     ].filter(Boolean))
-}
-
-/**
- * Pendientes: every style of the launcher that is not out yet, each one its own update. Picking one fills "Qué cambia"; Compilar switches
- * it on in that installer and Enviar publishes it. Styles still being made are shown but cannot be picked.
- */
-function pendingStyles(info) {
-    const list = (info.styles || []).filter((s) => s.status !== 'base')
-    if (list.length === 0) return null
-    const pending = list.filter((s) => s.status !== 'published')
-    const out = list.filter((s) => s.status === 'published')
-    const stateText = (s) => s.status === 'ready' ? 'Listo para subir' : s.status === 'compiled' ? `En el instalador v${s.releasedIn}, falta enviarlo` : 'En preparación'
-    const card = (s) => h('button', {
-        class: 'choice style-choice', role: 'radio', 'aria-checked': String(state.launcherStyle === s.id), disabled: s.status === 'preparing',
-        style: `--swatch:${s.accent || 'var(--accent)'}`,
-        title: s.status === 'preparing' ? 'Este estilo todavía se está preparando en el launcher' : s.summary,
-        onclick: () => chooseStyle(state.launcherStyle === s.id ? null : s.id)
-    }, h('b', {}, h('i', { 'aria-hidden': 'true' }), s.name), h('span', {}, s.summary),
-        s.weight != null ? h('span', { class: 'weight tnum', title: 'Lo que pesa comparado con los demás estilos, con los FPS de siempre (el launcher lo enseña como un circulito en su tarjeta)' }, h('i', { 'aria-hidden': 'true', style: `--w:${s.weight}` }), `consumo ${s.weight} %`) : null,
-        h('span', { class: `state ${s.status}` }, stateText(s)))
-    const chosen = state.launcherStyle && list.find((s) => s.id === state.launcherStyle)
-    return h('section', { class: 'module span2' },
-        h('div', { class: 'module-head' }, h('h2', {}, 'Pendientes'), h('span', { class: 'chip tnum' }, `${pending.filter((s) => s.status !== 'preparing').length} listos · ${out.length} publicados`)),
-        h('p', { class: 'muted' }, 'Los estilos del launcher salen de uno en uno, cada uno como su propia actualización. Elige uno: se rellena “Qué cambia” y solo queda Compilar y Enviar. Pulsa otra vez para quitarlo.'),
-        pending.length
-            ? h('div', { class: 'style-choices', role: 'radiogroup', 'aria-label': 'Estilo que sale en esta versión', style: 'margin-top:14px' }, ...pending.map(card))
-            : h('p', { class: 'note' }, icon('checkCircle'), 'Todos los estilos ya están publicados.'),
-        chosen && launcherKind() !== 'native' ? h('p', { class: 'note' }, icon('alert'), 'Los estilos solo existen en el launcher nativo: elige el instalador Nativo abajo.') : null,
-        out.length ? h('p', { class: 'muted', style: 'margin-top:12px;font-size:12px' }, `Ya publicados: ${out.map((s) => `${s.name} (v${s.releasedIn})`).join(', ')}.`) : null)
 }
 
 function compileLauncher() {
     const version = launcherVersion()
-    const style = state.launcherStyle
-    runJob(`Compilar el launcher ${version}${style ? ` con el estilo ${styleName(style)}` : ''}`, '/api/jobs/compile-launcher', { version, notes: state.notes, kind: launcherKind(), style }, () => {
+    runJob(`Compilar el launcher ${version}`, '/api/jobs/compile-launcher', { version, notes: state.notes }, () => {
         // the code now carries that number: from here on it is "La misma", otherwise the page would offer the NEXT bump and hide Enviar
         state.launcherChoice = 'same'
-        showBanner('ok', `Instalador v${version} listo${style ? ` con el estilo ${styleName(style)}` : ''}. Cierra esto y pulsa “Enviar” para publicarlo.`)
+        showBanner('ok', `Versión v${version} lista. Cierra esto y pulsa “Enviar” para publicarlo.`)
     })
 }
 
 function sendLauncher() {
     const build = state.launcher.build
-    const migrating = build.kind === 'native' && state.launcher.migrates
-    if (!confirm(`¿Publicar el launcher v${build.version}? Los jugadores lo recibirán como actualización.${migrating ? '\n\nQuienes tengan el launcher viejo (Electron) se pasarán al nativo: se les instala el nuevo y se les quita el viejo.' : ''}`)) return
+    if (!confirm(`¿Publicar el launcher v${build.version}? Los jugadores lo recibirán como actualización.`)) return
     runJob(`Enviar el launcher v${build.version}`, '/api/jobs/send-launcher', { notes: state.notes }, (result) => {
-        // the style is out: Pendientes starts clean for the next one
-        if (build.style) { state.launcherStyle = null; state.styleNotes = ''; state.notes = '' }
         showBanner('ok', 'Publicado. El launcher de los jugadores se actualizará solo.', result && result.url ? { icon: 'external', label: 'Ver en GitHub', run: () => window.open(result.url, '_blank') } : null)
     })
 }
@@ -2017,7 +2038,7 @@ function commandItems() {
     items.push(
         { group: 'Ir a', icon: 'package', label: 'Modpacks', hint: 'Sección', run: () => goTab('packs') },
         { group: 'Ir a', icon: 'rocket', label: 'Launcher', hint: 'Publicar una versión nueva', run: () => goTab('launcher') },
-        { group: 'Ir a', icon: 'bell', label: 'Avisos', hint: 'Páginas y avisos para los jugadores', run: () => goTab('notices') },
+        { group: 'Ir a', icon: 'bell', label: 'Novedades', hint: 'Novedades, mantenimiento y whitelist', run: () => goTab('notices') },
         { group: 'Acciones', icon: 'plus', label: 'Nuevo modpack', hint: 'Desde cero o desde un zip', keywords: 'crear', run: () => { goTab('packs'); $('#newPackBtn').click() } })
     const { compiled, stale } = state.packsStatus
     const fresh = !!compiled && !stale
@@ -2026,8 +2047,7 @@ function commandItems() {
     if (!busy && canSend) items.push({ group: 'Acciones', icon: 'send', label: 'Enviar modpacks', hint: `${plural(compiled.changes.total, 'cambio', 'cambios')} listos`, keywords: 'publicar subir push', run: () => { goTab('packs'); sendPacks() } })
     items.push(
         { group: 'Acciones', icon: 'shieldCheck', label: 'Verificar publicación', hint: 'Que lo publicado esté donde los jugadores lo leen', run: () => $('#verifyBtn').click() },
-        { group: 'Acciones', icon: 'sliders', label: 'Ajustes', hint: 'Carpetas, fondo y color de los puntos', keywords: 'configuracion', run: () => $('#settingsBtn').click() },
-        { group: 'Acciones', icon: 'wave', label: 'Movimiento del fondo', hint: 'Vivo o tranquilo', keywords: 'animacion calmar', run: () => $('#lifeBtn').click() })
+        { group: 'Acciones', icon: 'sliders', label: 'Ajustes', hint: 'Carpetas y GitHub', keywords: 'configuracion', run: () => $('#settingsBtn').click() })
     return items
 }
 

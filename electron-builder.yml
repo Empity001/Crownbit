@@ -5,7 +5,7 @@ artifactName: '${productName}-setup-${version}.${ext}'
 publish:
   provider: github
   owner: Empity001
-  repo: EmpiLauncher
+  repo: Crownbit
   
 copyright: 'Copyright © 2026 Empity'
 

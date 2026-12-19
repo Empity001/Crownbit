@@ -68,7 +68,7 @@ async function upload(config, planned, log) {
 
     const tag = config.largeAssetsReleaseTag
     if (!(await gh.releaseExists(config.empiPacksGithubRepo, tag))) {
-        await gh.createRelease(config.empiPacksGithubRepo, tag, 'Archivos grandes de EmpiPacks', 'Assets grandes servidos aparte del repositorio. No borrar.', log)
+        await gh.createRelease(config.empiPacksGithubRepo, tag, 'Archivos grandes de Crownpacks', 'Assets grandes servidos aparte del repositorio. No borrar.', log)
     }
 
     const cache = loadCache()

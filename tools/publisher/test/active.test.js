@@ -20,16 +20,16 @@ function makeRoot() {
 
 test('the list has active packs first and deactivated ones marked', () => {
     const { config, add } = makeRoot()
-    add('Beta-1.21.11', { mainServer: true }); add('Alpha-1.21.11', {}); add('Old-1.21.11', {}, 'hide')
+    add('Beta-1.21.11', {}); add('Alpha-1.21.11', {}); add('Old-1.21.11', {}, 'hide')
     const list = nebula.listPacks(config)
     assert.deepStrictEqual(list.map((p) => [p.id, p.active]), [['Alpha-1.21.11', true], ['Beta-1.21.11', true], ['Old-1.21.11', false]])
 })
 
-test('whitelist and main server show up in the summary', () => {
+test('whitelist shows up in the summary', () => {
     const { config, add } = makeRoot()
-    add('One-1.21.11', { mainServer: true, whitelist: true }); add('Two-1.21.11', {})
+    add('One-1.21.11', { whitelist: true }); add('Two-1.21.11', {})
     const byId = Object.fromEntries(nebula.listPacks(config).map((p) => [p.id, p]))
-    assert.strictEqual(byId['One-1.21.11'].mainServer, true)
+    assert.strictEqual('mainServer' in byId['One-1.21.11'], false)
     assert.strictEqual(byId['One-1.21.11'].whitelist, true)
     assert.strictEqual(byId['Two-1.21.11'].whitelist, false)
 })
@@ -56,27 +56,19 @@ test('a deactivated pack can be read but not edited', () => {
     assert.throws(() => nebula.patchMeta(config, 'Gone-1.21.11', { name: 'x' }), /No existe/)
 })
 
-test('deactivating the main pack hands the role to another one', () => {
+test('a mainServer already stored is neither shown, promoted nor touched', () => {
     const { config, add, meta } = makeRoot()
     add('Main-1.21.11', { mainServer: true }); add('Next-1.21.11', {})
+    assert.strictEqual('mainServer' in nebula.listPacks(config)[0], false)
     const result = nebula.setActive(config, 'Main-1.21.11', false)
-    assert.strictEqual(result.promoted, 'Next-1.21.11')
-    assert.strictEqual(meta('Next-1.21.11').mainServer, true)
-    assert.strictEqual(meta('Main-1.21.11', 'hide').mainServer, false)
-})
-
-test('deactivating the only pack leaves no main (nothing to promote)', () => {
-    const { config, add } = makeRoot()
-    add('Solo-1.21.11', { mainServer: true })
-    assert.strictEqual(nebula.setActive(config, 'Solo-1.21.11', false).promoted, null)
-})
-
-test('choosing a main server takes the role from the previous one', () => {
-    const { config, add, meta } = makeRoot()
-    add('Old-1.21.11', { mainServer: true }); add('New-1.21.11', {})
-    nebula.patchMeta(config, 'New-1.21.11', { mainServer: true })
-    assert.strictEqual(meta('New-1.21.11').mainServer, true)
-    assert.strictEqual(meta('Old-1.21.11').mainServer, false)
+    assert.strictEqual('promoted' in result, false)
+    assert.strictEqual(meta('Next-1.21.11').mainServer, undefined)
+    assert.strictEqual(meta('Main-1.21.11', 'hide').mainServer, true)
+    nebula.setActive(config, 'Main-1.21.11', true)
+    nebula.patchMeta(config, 'Next-1.21.11', { mainServer: true, whitelist: true })
+    assert.strictEqual(meta('Next-1.21.11').mainServer, undefined)
+    assert.strictEqual(meta('Next-1.21.11').whitelist, true)
+    assert.strictEqual(meta('Main-1.21.11').mainServer, true)
 })
 
 test('refuses names that escape the root and clashes', () => {

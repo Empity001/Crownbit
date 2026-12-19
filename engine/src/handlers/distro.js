@@ -65,7 +65,7 @@ function describeServer(ConfigManager, server, everyRaw = []) {
     for (const [kind, names] of Object.entries(VISUALS)) visuals[kind] = describeVisual(ConfigManager, server, findModule(server, names))
     return {
         id: raw.id, name: raw.name, description: raw.description || '', icon: raw.icon || null,
-        minecraftVersion: raw.minecraftVersion, version: raw.version, mainServer: !!raw.mainServer,
+        minecraftVersion: raw.minecraftVersion, version: raw.version,
         whitelist: isWhitelisted(raw), address: raw.address || null,
         accent: raw.accent || raw.theme?.accent || raw.theme?.color || null,
         javaOptions: raw.javaOptions || null,
@@ -78,18 +78,10 @@ function describeServer(ConfigManager, server, everyRaw = []) {
     }
 }
 
-/** The main modpack first, then the others in the order the index lists them: the player always finds the main one at the top. */
-function mainFirst(servers, mainId) {
-    const at = servers.findIndex((server) => server.id === mainId)
-    return at <= 0 ? servers : [servers[at], ...servers.slice(0, at), ...servers.slice(at + 1)]
-}
-
 function describeDistribution(ConfigManager, distro) {
-    const mainServer = distro.getMainServer().rawServer.id
     return {
         selectedServer: ConfigManager.getSelectedServer(),
-        mainServer,
-        servers: mainFirst(distro.servers.map((s, _index, all) => describeServer(ConfigManager, s, all.map((other) => other.rawServer))), mainServer)
+        servers: distro.servers.map((s, _index, all) => describeServer(ConfigManager, s, all.map((other) => other.rawServer)))
     }
 }
 
@@ -146,4 +138,4 @@ function register(handlers, state) {
     })
 }
 
-module.exports = { register, describeDistribution, describeServer, refreshWithoutCache, mainFirst }
+module.exports = { register, describeDistribution, describeServer, refreshWithoutCache, isWhitelisted }

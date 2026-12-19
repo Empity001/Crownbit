@@ -1,7 +1,7 @@
 # Empi Publisher
 
 Página local para crear modpacks y publicar el launcher **sin escribir comandos**:
-tú eliges cosas en pantalla, ella lanza Nebula, git, gh y electron-builder por detrás.
+tú eliges cosas en pantalla, ella lanza Nebula, git, gh y el instalador nativo (`native/build/build.mjs`) por detrás.
 
 ## Abrirlo
 
@@ -36,21 +36,9 @@ no queda nada consumiendo recursos en segundo plano.
 ## Launcher: versión → Compilar → Enviar
 
 1. Elige **parche / menor / mayor / la misma** y, si quieres, escribe qué cambia.
-2. **Compilar** genera el instalador con `electron-builder` (sin publicar).
+2. **Compilar** genera el instalador nativo con `native/build/build.mjs` (sin publicar). Siempre es el nativo: ya no hay instalador clásico (Electron) ni estilos que elegir aquí.
 3. **Enviar** sube el código, crea el Release `vX.Y.Z` con el instalador, su `.blockmap` y
    `latest.yml` (lo que necesita la actualización automática) y borra los instaladores viejos de `dist/`.
-
-### Pendientes: los estilos, de uno en uno
-
-Los estilos del launcher (Ajustes > Launcher > Estilo) salen cada uno como su propia actualización. La lista está en
-`native/src/EmpiLauncher.App/Styles/styles.json`: cada estilo tiene su nombre, su descripción, sus notas de versión y dos marcas:
-`ported` (el launcher ya sabe dibujarlo) y `releasedIn` (la versión que lo encendió, o `null` si sigue pendiente). El launcher solo
-ofrece el estilo base y los que tienen `releasedIn`.
-
-En la pestaña Launcher, **Pendientes** muestra los que faltan: «Listo para subir» o «En preparación» (este no se puede elegir).
-Eliges uno, se rellena «Qué cambia» con sus notas (con el número de versión puesto) y la versión pasa a **Menor**; luego
-**Compilar** (escribe su `releasedIn` antes de construir el instalador) y **Enviar**. Si compilas otra cosa sin enviar, el estilo
-vuelve a Pendientes solo; si la compilación falla, `styles.json` queda como estaba. Pulsar otra vez un estilo lo quita.
 
 ## Avisos: publicar sin tocar modpacks ni launcher
 
@@ -120,5 +108,8 @@ Los avisos de la barra superior te dicen si falta algo. Las rutas se pueden camb
   (**Shaders** `.zip` en `shaderpacks`, **Resource packs** `.zip` en `resourcepacks` y **Configuraciones** en `config`),
   cada una con arrastrar y soltar, el **+** y quitar; debajo, **Otros archivos** (`options.txt`, `servers.dat`, datapacks…).
   El fondo, el banner y el color siguen en Apariencia. El botón de arriba abre la carpeta `files` en el Explorador.
-- **Ajustes del Publisher** (⚙): además del color de los puntos del fondo, su **intensidad** (10 a 100 %). Se guarda en
-  el navegador, como el color.
+- **Ajustes del Publisher** (⚙): carpetas y repositorios de GitHub. El fondo es fijo, con la misma piel pixel del launcher.
+
+## Aspecto
+
+La piel está en `public/pixel.css` (se carga la última sobre `style.css` y `workbench.css`). Iconos y cursores del launcher en `public/ui/`; tipografías Geist y Jersey 10 en `public/fonts/` (licencias OFL incluidas).

@@ -89,7 +89,7 @@ function ensureJavaSettings(ConfigManager, distro) {
 function onDistroLoaded(ConfigManager, distro) {
     const selected = ConfigManager.getSelectedServer()
     if (selected == null || distro.getServerById(selected) == null) {
-        ConfigManager.setSelectedServer(distro.getMainServer().rawServer.id)
+        ConfigManager.setSelectedServer(distro.servers[0].rawServer.id)
     }
     syncModConfigurations(ConfigManager, distro)
     ensureJavaSettings(ConfigManager, distro)

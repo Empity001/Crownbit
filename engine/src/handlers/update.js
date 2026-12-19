@@ -18,7 +18,7 @@ const { EngineError } = require('../ipc/server')
 const semver = require('semver')
 
 const OWNER = 'Empity001'
-const REPO = 'EmpiLauncher'
+const REPO = 'Crownbit'
 const CHANNEL_FILE = 'latest.yml'
 /** The installer is named by a file we downloaded, so it must be a plain file name: never a path, never a URL. */
 const INSTALLER_NAME = /^[A-Za-z0-9][A-Za-z0-9._ -]{0,120}\.exe$/
@@ -47,21 +47,17 @@ function register(handlers, state) {
         return response.text()
     }
 
-    /** Where the channel file lives: the latest release, or the newest release of any kind when prereleases are allowed. */
-    async function channelUrl(allowPrerelease) {
-        if (process.env.EMPI_UPDATE_URL) return `${process.env.EMPI_UPDATE_URL.replace(/\/$/, '')}/${CHANNEL_FILE}`
-        if (!allowPrerelease) return `https://github.com/${OWNER}/${REPO}/releases/latest/download/${CHANNEL_FILE}`
-        const list = JSON.parse(await text(`https://api.github.com/repos/${OWNER}/${REPO}/releases?per_page=5`) || '[]')
-        const tag = list[0]?.tag_name
-        return tag ? `https://github.com/${OWNER}/${REPO}/releases/download/${tag}/${CHANNEL_FILE}` : null
-    }
+    /** Where the channel file lives: the latest release (there is no prerelease channel). */
+    const channelUrl = () => (process.env.EMPI_UPDATE_URL
+        ? `${process.env.EMPI_UPDATE_URL.replace(/\/$/, '')}/${CHANNEL_FILE}`
+        : `https://github.com/${OWNER}/${REPO}/releases/latest/download/${CHANNEL_FILE}`)
 
     async function findUpdate() {
-        const { ConfigManager } = ensureCore(state)
+        ensureCore(state)
         const current = state.shim && require('electron').app.getVersion()
         try {
-            const url = await channelUrl(ConfigManager.getAllowPrerelease())
-            const body = url ? await text(url) : null
+            const url = channelUrl()
+            const body = await text(url)
             if (!body) return { available: false, current, reason: 'no_channel' }
             const info = parseLatestYml(body)
             if (!info.version || !semver.valid(info.version)) return { available: false, current, reason: 'bad_channel' }
@@ -84,10 +80,10 @@ function register(handlers, state) {
         return info
     })
 
-    // The notes of every release newer than the running one. GitHub's release list is public; it is asked at most once every ten minutes.
+    // The notes of the last five launcher releases. GitHub's release list is public; it is asked at most once every ten minutes.
     let changelog = null
     handlers.set('update.changelog', async () => {
-        const { ConfigManager } = ensureCore(state)
+        ensureCore(state)
         const current = state.shim && require('electron').app.getVersion()
         if (changelog && Date.now() - changelog.at < 10 * 60 * 1000 && changelog.current === current) return { current, entries: changelog.entries }
         try {
@@ -95,10 +91,11 @@ function register(handlers, state) {
             if (process.env.EMPI_ENGINE_TEST === '1' && process.env.EMPI_UPDATE_URL) releases = JSON.parse(await text(`${process.env.EMPI_UPDATE_URL.replace(/\/$/, '')}/releases.json`) || '[]')
             else releases = JSON.parse(await text(`https://api.github.com/repos/${OWNER}/${REPO}/releases?per_page=40`) || '[]')
             const entries = releases
-                .filter((r) => !r.draft && (!r.prerelease || ConfigManager.getAllowPrerelease()))
+                .filter((r) => !r.draft && !r.prerelease)
                 .map((r) => ({ version: String(r.tag_name || '').replace(/^v/, ''), name: r.name || r.tag_name, date: r.published_at || null, body: String(r.body || '').slice(0, 6000), url: r.html_url || null }))
-                .filter((r) => semver.valid(r.version) && (!semver.valid(current) || semver.gt(r.version, current)))
+                .filter((r) => semver.valid(r.version))
                 .sort((a, b) => semver.rcompare(a.version, b.version))
+                .slice(0, 5)
             changelog = { at: Date.now(), current, entries }
             return { current, entries }
         } catch (err) {

@@ -4,7 +4,7 @@ const ConfigManager = require('./configmanager')
 
 // Old WesterosCraft url.
 // exports.REMOTE_DISTRO_URL = 'http://mc.westeroscraft.com/WesterosCraftLauncher/distribution.json'
-exports.REMOTE_DISTRO_URL = 'https://empity001.github.io/EmpiPacks/distribution.json'
+exports.REMOTE_DISTRO_URL = 'https://empity001.github.io/Crownpacks/distribution.json'
 
 const api = new DistributionAPI(
     ConfigManager.getLauncherDirectory(),

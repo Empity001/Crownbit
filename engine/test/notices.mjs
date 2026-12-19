@@ -61,6 +61,23 @@ const at = (iso) => Date.parse(iso)
     check('without a file nothing is blocked', lib.accessOf(null, PACK, ctx()).state === 'ok')
 }
 
+// ---- 4.0.0: global maintenance, novedades, whitelist ---------------------------------------------------------------------------------
+{
+    const hash = require('../../tools/publisher/lib/whitelist.js').hashOf(PACK, ACCOUNT)
+    const doc = lib.sanitize({
+        version: 1, launcher: {},
+        notices: [{ id: 'n1', title: 'Parche', kind: 'novedad', severity: 'important', targets: ['*'], body: 'uno\ndos', date: '2026-12-18', version: '1.2' }],
+        modpacks: { [PACK]: { whitelist: { v: 1, hashes: [hash] } } }
+    })
+    const ctx = { nowMs: at('2026-12-18T00:00:00Z'), uuid: ACCOUNT, type: 'microsoft', appVersion: '4.0.0', whitelistOn: true }
+    check('a novedad for everybody keeps its text, date and optional time', doc.notices[0].body === 'uno\ndos' && doc.notices[0].date === '2026-12-18' && doc.notices[0].time === null)
+    check('the listed account passes the whitelist', lib.accessOf(doc, PACK, ctx).state === 'ok')
+    check('a player outside it does not, nor an offline one', lib.accessOf(doc, PACK, { ...ctx, uuid: 'f'.repeat(32) }).state === 'whitelist' && lib.accessOf(doc, PACK, { ...ctx, type: 'offline' }).state === 'whitelist')
+    check('with the whitelist off anybody plays', lib.accessOf(doc, PACK, { ...ctx, uuid: 'f'.repeat(32), whitelistOn: false }).state === 'ok')
+    const closed = lib.sanitize({ version: 1, launcher: { maintenance: { active: true, until: '2026-12-19T00:00:00Z' } }, notices: [], modpacks: {} })
+    check('global maintenance blocks every modpack until its end', lib.accessOf(closed, PACK, ctx).global === true && lib.blockingMessage(lib.accessOf(closed, 'Other', ctx)) !== null && lib.accessOf(closed, PACK, { ...ctx, nowMs: at('2026-12-19T00:00:01Z'), whitelistOn: false }).state === 'ok')
+}
+
 // ---- part 2 ---------------------------------------------------------------------------------------------------------------------------
 const module = { id: 'x.pack:pack:1@jar', name: 'pack', type: 'FabricMod', artifact: { size: 1, MD5: 'd41d8cd98f00b204e9800998ecf8427e', url: 'http://127.0.0.1/pack.jar' } }
 const distribution = { version: '1.0.0', servers: [{ id: PACK, name: 'Pack', description: '', version: '1.0.0', address: 'localhost:25565', minecraftVersion: '1.21.11', mainServer: true, autoconnect: false, whitelist: false, javaOptions: { supported: '>=21 <22', suggestedMajor: 21, distribution: 'TEMURIN' }, modules: [module] }] }
@@ -112,6 +129,7 @@ try {
     check('the page of a notice is downloaded once and kept on disk', !!view.notices[1].image && fs.existsSync(view.notices[1].image) && view.notices[0].image === null)
     check('the time is the server\'s, not the PC\'s', view.serverNow.startsWith('2026-06-01T12:00:0'), view.serverNow)
     check('maintenance is reported for its modpack, with the message and the link', view.modpacks[PACK].access.state === 'maintenance' && view.modpacks[PACK].access.message === 'Migramos el mundo' && view.modpacks[PACK].novedades === 'https://discord.gg/n')
+    check('the view also has the 4.0.0 shape', view.mantenimientoGlobal === null && view.packs[PACK].mantenimiento.message === 'Migramos el mundo' && view.packs[PACK].acceso.enLista === null && Array.isArray(view.novedades))
 
     const blocked = await engine.call('game.start')
     check('the engine refuses to start (or update) a modpack in maintenance', blocked.ok === false && blocked.error.code === 'blocked' && /Migramos el mundo/.test(blocked.error.message), JSON.stringify(blocked.error ?? blocked.result))
