@@ -75,8 +75,30 @@ async function runNebula(config, args, log) {
     await runNode(path.join('dist', 'index.js'), args, { cwd: config.nebulaProjectPath }, log)
 }
 
+/**
+ * Nebula reads every folder in `servers` whose name has a "-", takes what follows the last one as the Minecraft version and stops the
+ * whole compile at the first one it cannot read ("aaa-26.4.1 - Copy" -> " Copy is not a valid minecraft version!"). It cannot be told to
+ * skip a folder, so this names all the bad ones before it starts. Nothing is moved or deleted.
+ */
+function assertServerFolders(config) {
+    const dir = serversDir(config)
+    if (!fs.existsSync(dir)) return
+    const bad = []
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const name = entry.name
+        if (!entry.isDirectory() || !/.-./.test(name)) continue // Nebula skips these itself
+        if (!/^\d+\.\d+(\.\d+)?$/.test(minecraftVersionOf(name))) bad.push(`"${name}": el nombre no termina en -<version de Minecraft> (parece una copia)`)
+        else if (!fs.existsSync(path.join(dir, name, 'servermeta.json'))) bad.push(`"${name}": le falta el archivo servermeta.json`)
+    }
+    if (bad.length) {
+        throw new Error(`No compilé: hay ${bad.length} carpeta(s) de modpack mal en ${dir}. ${bad.join('; ')}. ` +
+            'Sácalas de "servers" o corrige el nombre y vuelve a compilar. No borré ni moví nada.')
+    }
+}
+
 /** Nebula reports most failures in its log but still exits 0, so success is judged by a fresh distribution.json. */
 async function generateDistro(config, log) {
+    assertServerFolders(config)
     const target = path.join(rootPath(config), 'distribution.json')
     const startedAt = Date.now()
     const errors = []

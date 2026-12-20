@@ -43,10 +43,11 @@ internal static class EngineLocator
 
         var data = Environment.GetEnvironmentVariable("EMPI_USER_DATA");
         var shared = installed ? data is null or "shared" : data == "shared";
-        var sandbox = data is null or "shared" ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "EmpiLauncher.Native", "dev-userdata") : data;
-        string? userData = shared ? null : sandbox;
+        var sandbox = data is null or "shared" ? Path.Combine(Services.Migracion.Nativo, "dev-userdata") : data;
+        // shared: said out loud, so the engine uses the old folder while the move to Crownbit has not been possible
+        string? userData = shared ? Services.Migracion.Datos : sandbox;
         string? dataDir = shared ? null : Path.Combine(sandbox, "data");
-        if (userData != null) Directory.CreateDirectory(userData);
+        Directory.CreateDirectory(userData);
         var packaged = Path.Combine(AppContext.BaseDirectory, "runtime", "electron.exe");
         var electronPath = installed ? (File.Exists(packaged) ? packaged : null) : FindUp("node_modules", "electron", "dist", "electron.exe");
         return new EngineHostOptions(runtime, main, electronAsNode, userData, installed ? InstalledVersion() : "0.0.0-native-dev", dataDir, electronPath);

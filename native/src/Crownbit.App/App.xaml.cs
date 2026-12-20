@@ -6,11 +6,12 @@ namespace Crownbit.App;
 public partial class App : Application
 {
     /// <summary>Same log as EmpiLauncher.App, so a crash is never silent.</summary>
-    public static string LogPath { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "EmpiLauncher.Native", "launcher.log");
+    public static string LogPath => Path.Combine(Services.Migracion.Nativo, "launcher.log");
 
     /// <summary>Version B (the prototype itself) by default; CROWNBIT_UI=a opens the native WPF screens (version A).</summary>
     private void AlArrancar(object sender, StartupEventArgs e)
     {
+        MigrarCarpetas();   // before anything opens them (log, preferences, web profile, engine)
         var a = Environment.GetEnvironmentVariable("CROWNBIT_UI") == "a" || Environment.GetEnvironmentVariable("CROWNBIT_PANTALLA") != null || !Services.LoginMicrosoft.Disponible();
         MainWindow = a ? new MainWindow() : new WebShell();
         MainWindow.Show();
@@ -21,6 +22,16 @@ public partial class App : Application
         DispatcherUnhandledException += (_, e) => { Log("UI thread", e.Exception); e.Handled = true; };
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log("unhandled", e.ExceptionObject as Exception);
         TaskScheduler.UnobservedTaskException += (_, e) => { Log("task", e.Exception); e.SetObserved(); };
+    }
+
+    /// <summary>Only an installed Crownbit on the real data moves folders: a development or sandbox run never does (test roots aside).</summary>
+    private static void MigrarCarpetas()
+    {
+        var instalado = File.Exists(Path.Combine(AppContext.BaseDirectory, "runtime", "node.exe"));
+        if (!Services.Migracion.RaicesDePrueba && !(instalado && Environment.GetEnvironmentVariable("EMPI_USER_DATA") is null or "shared")) return;
+        var notas = new List<string>();   // logged afterwards: writing the log first would create a folder that is about to be moved
+        Services.Migracion.Ejecutar(notas.Add);
+        foreach (var nota in notas) Log("migracion", new InvalidOperationException(nota));
     }
 
     public static void Log(string where, Exception? ex)

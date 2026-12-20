@@ -13,6 +13,7 @@
 //   libraries/                    what the classic launcher shipped as extra resources
 //
 // Output (default <repo>/dist):  Empi-Launcher-setup-<v>.exe, <same>.blockmap, latest.yml  (dashes, not spaces: what GitHub serves)
+// The installer KEEPS the old file name: the Publisher recognizes releases by it. Installed launchers follow whatever latest.yml says.
 // --test-id builds an installer with another registry identity, so it can be tried without touching a real installation.
 import { spawn, spawnSync } from 'node:child_process'
 import { builtinModules } from 'node:module'
@@ -199,7 +200,7 @@ async function main() {
     for (const file of fs.readdirSync(jsDir).filter((name) => name.endsWith('.js'))) fs.copyFileSync(path.join(jsDir, file), path.join(stage, 'app', 'assets', 'js', file))
     if (fs.existsSync(path.join(repo, 'app', 'assets', 'lang'))) copyTree(path.join(repo, 'app', 'assets', 'lang'), path.join(stage, 'app', 'assets', 'lang'))
     if (fs.existsSync(path.join(repo, 'libraries'))) copyTree(path.join(repo, 'libraries'), path.join(stage, 'libraries'))
-    fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify({ name: 'empilauncher', productName: 'Empi Launcher', version, private: true, description: pkg.description }, null, 2))
+    fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify({ name: 'crownbit', productName: 'Crownbit', version, private: true, description: pkg.description }, null, 2))
 
     step('Copiando solo los paquetes que hacen falta')
     const roots = requiredPackages()

@@ -20,7 +20,7 @@ public static class Sonido
     private static readonly string Carpeta = Path.Combine(AppContext.BaseDirectory, "Assets", "Sonidos");
     private static readonly string Archivo = Path.Combine(
         Environment.GetEnvironmentVariable("EMPI_USER_DATA") is { Length: > 0 } s && s != "shared" ? s
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "EmpiLauncher.Native"), "sonido.json");
+            : Migracion.Nativo, "sonido.json");
 
     private sealed class Ajustes
     {

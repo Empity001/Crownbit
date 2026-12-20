@@ -13,10 +13,13 @@
  *   game.needJava  { serverId, suggestedMajor, distribution }   only when the player turned "Instalar Java automáticamente" off: the offer to fetch the Java the modpack needs
  *   java.installed { serverId, major, reused, exec }         Ajustes > Java: the Java of a modpack was installed (or found) and the modpack points at it
  *   game.done      { mode, changed, repaired }             an update, restore or verify finished (repaired: how many files had to be fetched again)
+ *   game.cancelled { serverId, installing }                the download was undone (installing: the modpack was not installed before it)
+ *   game.paused    { serverId, mode, installing }          the download stopped and kept what it had; game.resume carries on
  *   game.exit      { code, signal, stopped }
  *   pack.status    { ...pack status }                      what the launch button should offer
  *   distro.refreshed { ...distribution }                   the index was re-read during a launch
  *
+ * Requests: game.cancel { serverId? } -> { cancelled }; game.pause -> { paused }; game.resume { serverId? } -> like game.start
  * Requests: stats.playtime { serverId? } -> { days: [{ date, weekday, seconds }] (the last 7, oldest first), totalSeconds, playing }
  */
 const path = require('path')
@@ -34,6 +37,11 @@ const javaReq = require('../lib/javareq')
 const { startSkinServer } = require('../lib/skinserver')
 const fsSync = require('fs')
 const { createPlaytime } = require('../lib/playtime')
+const { createPending } = require('../lib/pending')
+const gameproc = require('../lib/gameproc')
+
+/** Thrown inside an operation the player paused or cancelled: not an error, there is nothing to report. */
+class Stopped extends Error {}
 
 const GAME_LAUNCH_REGEX = /^\[.+\]: (?:MinecraftForge .+ Initialized|ModLauncher .+ starting: .+|Loading Minecraft .+ with Fabric Loader .+)$/
 const MIN_LINGER = 5000
@@ -69,7 +77,7 @@ const TEXT = {
 }
 
 function register(handlers, state) {
-    const game = { phase: 'idle', mode: null, serverId: null, proc: null, stopRequested: false, fallbackTimer: null, pendingJava: null }
+    const game = { phase: 'idle', mode: null, serverId: null, proc: null, stopRequested: false, fallbackTimer: null, pendingJava: null, op: null, stopping: null }
     state.game = game
 
     const emit = (event, data) => { if (state.ipc) state.ipc.broadcast(event, data) }
@@ -88,6 +96,15 @@ function register(handlers, state) {
     // time played per modpack and day: from the game's process starting to its closing (lib/playtime.js)
     const playtime = state.playtime = createPlaytime(() => path.join(core().ConfigManager.getLauncherDirectory(), 'native-playtime.json'))
     const pack = () => (packState ??= createPackState({ ...core(), PackIntegrity: require(path.join(state.appJs, 'packintegrity')), log: state.log }))
+    let pendingStore = null
+    const pending = () => (pendingStore ??= createPending({
+        instanceDir: () => core().ConfigManager.getInstanceDirectory(),
+        markerDir: (id) => path.dirname(require(path.join(state.appJs, 'packintegrity')).getManifestPath(core().ConfigManager.getInstanceDirectory(), id)),
+        commonDir: () => core().ConfigManager.getCommonDirectory(),
+        protectedRoots: require(path.join(state.appJs, 'packintegrity')).PROTECTED_ROOTS,
+        restorePersonal: (snapshot) => pack().restorePersonalFiles(snapshot),
+        log: state.log
+    }))
     const appVersion = () => require('electron').app.getVersion()
 
     // Repair, Java discovery, process construction and Discord RPC are only needed when their feature is used.
@@ -109,13 +126,100 @@ function register(handlers, state) {
             validateLocalFile: require('helios-core/common').validateLocalFile,
             ProcessBuilder: require(path.join(state.appJs, 'processbuilder'))
         }
+        // Test hook (engine/test/a1.test.mjs): stand-ins for the download, Java and Minecraft. Off unless the tests turn it on.
+        if (process.env.EMPI_ENGINE_TEST === '1' && process.env.EMPI_FAKE_RUNTIME) Object.assign(runtime, require(process.env.EMPI_FAKE_RUNTIME))
         return runtime
     }
+
+    // ---- the operation in progress: what pause and cancel act on --------------------------------------------------------
+
+    function newOp(serverId = null) {
+        const op = { serverId, stop: null, closing: false, honored: false, journaled: false, childExit: null, killers: [] }
+        op.finished = new Promise((resolve) => { op.release = () => { if (game.op === op) game.op = null; resolve() } })
+        op.stopped = new Promise((_resolve, reject) => { op.abort = () => reject(new Stopped()) })
+        op.stopped.catch(() => {})
+        game.op = op
+        return op
+    }
+    const checkpoint = () => { if (game.op?.stop) throw new Stopped() }
+    /** Waits for something that pause or cancel can walk away from (network work: nothing is left half deleted). */
+    async function abortable(promise) {
+        const op = game.op
+        checkpoint()
+        const value = await (op ? Promise.race([promise, op.stopped]) : promise)
+        checkpoint()
+        return value
+    }
+
+    /** One operation at a time: an operation that is only wrapping up is waited for, anything else is "busy". */
+    async function claim() {
+        while (game.op?.closing) await game.op.finished
+        if (BUSY.has(game.phase) || game.op) throw new EngineError('busy', 'there is already an operation in progress')
+        return newOp()
+    }
+
+    function run(op, fn, code = 'unhandled', title = 'Error al iniciar') {
+        Promise.resolve().then(async () => {
+            try {
+                checkpoint()
+                await fn()
+            } catch (err) {
+                if (!op.stop) {
+                    log().error('Unhandled error during launch/update process.', err)
+                    fail(code, title, (code === 'java' && err.message) || 'Revisa el registro del launcher para ver qué pasó.')
+                }
+            }
+            try { await conclude(op) } catch (err) { log().error('Unable to close the operation.', err) }
+            op.release()
+        })
+    }
+
+    /** After the work has stopped: undo it (cancel), keep it (pause), or tidy up after a failure. */
+    async function conclude(op) {
+        await op.childExit
+        const journal = op.journaled ? pending().read(op.serverId) : null
+        if (!op.stop) {
+            // failed: what is half done stays as a paused download (pressing the button carries on); otherwise there is nothing to keep
+            if (journal == null) return
+            if (journal.fresh || journal.cleaned) await pending().settle(journal)
+            else await pending().commit(op.serverId)
+            await refreshPackStatus().catch(() => {})
+            return
+        }
+        const installing = journal?.fresh === true
+        if (journal != null) {
+            if (op.stop === 'cancel') await pending().revert(op.serverId)
+            else await pending().settle(journal)
+        }
+        op.honored = true
+        stopSkinServer()
+        game.pendingJava = null
+        clearTransfer()
+        if (op.stop === 'pause' && journal != null) emit('game.paused', { serverId: op.serverId, mode: journal.mode, installing })
+        else emit('game.cancelled', { serverId: op.serverId, installing })
+        setPhase('idle')
+        await refreshPackStatus().catch((err) => log().warn('Unable to restore launch state.', err))
+    }
+
+    /** Stops the operation in progress and waits until it is over. false if it was already finishing. */
+    async function interrupt(kind) {
+        const op = game.op
+        if (op == null || op.closing) return false
+        if (op.stop !== 'cancel') op.stop = kind
+        op.abort()
+        for (const kill of op.killers.splice(0)) { try { kill() } catch (err) { log().debug('Unable to stop part of the operation.', err) } }
+        await op.finished
+        return op.honored
+    }
+
+    // the engine is closing: a download is left paused, never running on its own
+    state.beforeExit = async () => { await interrupt('pause') }
 
     // ---- state and progress ------------------------------------------------------------------------------------------
 
     function setPhase(phase, mode = game.mode, extra = {}) {
         game.phase = phase
+        if (phase === 'idle' && game.op) game.op.closing = true
         game.mode = phase === 'idle' ? null : mode
         emit('game.state', { phase, mode: game.mode, serverId: game.serverId, pid: game.proc?.pid ?? null, ...extra })
     }
@@ -138,6 +242,7 @@ function register(handlers, state) {
     /** Ends an operation with a message for the player and puts the button back to what the pack needs. */
     function fail(code, title, message) {
         stopSkinServer()
+        if (game.op?.stop) return false   // paused or cancelled: whatever broke, broke because it was stopped
         emit('game.failure', { code, title, message })
         if (game.proc == null) setPhase('idle')
         refreshPackStatus().catch((err) => log().warn('Unable to restore launch state after failure.', err))
@@ -156,9 +261,19 @@ function register(handlers, state) {
     async function refreshPackStatus(server = null) {
         if (!server) server = (await currentServer()).server
         if (!server) return null
-        const status = await pack().status(server)
+        const status = await packStatus(server)
         emit('pack.status', status)
         return status
+    }
+
+    /** What the pack needs, saying so when a download of it is paused (a paused install is not installed). */
+    async function packStatus(server) {
+        const status = await pack().status(server)
+        const id = server.rawServer.id
+        const journal = game.op?.serverId === id ? null : pending().read(id)
+        if (journal == null) return status
+        const paused = { ...status, paused: true, modified: false, differences: [] }
+        return journal.fresh ? { ...paused, installed: false, needsUpdate: false, action: 'play' } : { ...paused, needsUpdate: true, action: 'update' }
     }
 
     // ---- Discord ------------------------------------------------------------------------------------------------------
@@ -210,7 +325,7 @@ function register(handlers, state) {
         const { ConfigManager } = core()
         const options = javaReq.requirement(server)
         detail('java-scan', TEXT.checkingJava)
-        const jvm = await javaScan().find(options.supported, { onSlow: () => detail('java-scan', TEXT.searchingJava) })
+        const jvm = await abortable(javaScan().find(options.supported, { onSlow: () => detail('java-scan', TEXT.searchingJava) }))
         if (jvm == null && !installed && autoJavaOn()) {
             // the modpack says which Java it needs and this PC has none that fits: fetch exactly that one now, with no question first
             try {
@@ -278,7 +393,7 @@ function register(handlers, state) {
         const { ConfigManager } = core()
         const options = javaReq.requirement(server)
         detail('java-download', TEXT.javaPrepare)
-        const asset = await rt().latestOpenJDK(options.suggestedMajor, ConfigManager.getDataDirectory(), options.distribution)
+        const asset = await abortable(rt().latestOpenJDK(options.suggestedMajor, ConfigManager.getDataDirectory(), options.distribution))
         if (asset == null) throw new Error('No se encontró una distribución de OpenJDK.')
         const marker = `${asset.path}.installed`
         try {
@@ -292,7 +407,7 @@ function register(handlers, state) {
 
         let received = 0
         const started = Date.now()
-        await rt().downloadFile(asset.url, asset.path, ({ transferred }) => {
+        await fetchFile(asset.url, asset.path, ({ transferred }) => {
             received = transferred
             transfer(transferred, asset.size, transferred / Math.max((Date.now() - started) / 1000, 0.1))
             percent(Math.trunc((transferred / asset.size) * 100))
@@ -308,13 +423,38 @@ function register(handlers, state) {
 
         clearTransfer()
         detail('java-extract', TEXT.extractingJava)
+        checkpoint()
         const javaExec = await rt().extractJdk(asset.path)
+        checkpoint()
         fsSync.writeFileSync(marker, JSON.stringify({ exec: javaExec, major: options.suggestedMajor }))
         fsSync.rmSync(asset.path, { force: true })   // the archive is not needed once it is extracted (it was left there, 200 MB each)
         forgetOlderJava(ConfigManager.getDataDirectory(), options.suggestedMajor, javaExec)
         pointAtJava(server, javaExec)
         emit('game.progress', { stage: 'java-installed', text: TEXT.javaInstalled, percent: 100 })
         return { exec: javaExec, reused: false, major: options.suggestedMajor }
+    }
+
+    /** helios-core's downloadFile cannot be stopped; this one can (the half-downloaded archive is removed). */
+    async function fetchFile(url, target, onProgress) {
+        const op = game.op
+        if (op == null) return rt().downloadFile(url, target, onProgress)
+        const got = require('got')
+        const { pipeline: pipe } = require('stream/promises')
+        fsSync.mkdirSync(path.dirname(target), { recursive: true })
+        for (let attempt = 1; ; attempt++) {
+            checkpoint()
+            const source = got.stream(url)
+            op.killers.push(() => source.destroy(new Stopped()))
+            source.on('downloadProgress', onProgress)
+            try {
+                await pipe(source, fsSync.createWriteStream(target))
+                checkpoint()
+                return
+            } catch (err) {
+                if (op.stop || attempt >= 4) { fsSync.rmSync(target, { force: true }); throw op.stop ? new Stopped() : err }
+                log().warn('Java download failed, retrying.', err)
+            }
+        }
     }
 
     /**
@@ -325,7 +465,7 @@ function register(handlers, state) {
         const options = javaReq.requirement(server)
         if (!update) {
             detail('java-scan', TEXT.checkingJava)
-            const jvm = await javaScan().find(options.supported, { onSlow: () => detail('java-scan', TEXT.searchingJava) })
+            const jvm = await abortable(javaScan().find(options.supported, { onSlow: () => detail('java-scan', TEXT.searchingJava) }))
             if (jvm != null) {
                 const exec = rt().javaExecFromRoot(jvm.path)
                 pointAtJava(server, exec)
@@ -349,7 +489,7 @@ function register(handlers, state) {
 
         let distro
         try {
-            distro = await refreshWithoutCache(DistroAPI)
+            distro = await abortable(refreshWithoutCache(DistroAPI))
             onDistroLoaded(ConfigManager, distro)
             state.distroSynced = true
             emit('distro.refreshed', describeDistribution(ConfigManager, distro))
@@ -361,10 +501,17 @@ function register(handlers, state) {
         const serv = distro.getServerById(ConfigManager.getSelectedServer())
         if (serv == null) return fail('distribution', 'Algo se rompió', 'No pude cargar la lista de modpacks. Revisa tu internet y vuelve a intentarlo.')
         game.serverId = serv.rawServer.id
+        const id = serv.rawServer.id
+        const op = game.op
+        op.serverId = id
+        const fingerprint = getServerPackFingerprint(serv)
+        await pending().settleStale()
+        const paused = pending().read(id)
+        const fresh = paused ? paused.fresh : !(await pack().hasInstallation(serv))
 
         if (login) {
             const installed = await pack().readState(serv)
-            if (installed != null && installed.fingerprint !== getServerPackFingerprint(serv)) cleanProtected = true
+            if (installed != null && installed.fingerprint !== fingerprint) cleanProtected = true
         }
 
         // "Who plays" is the offline player when one is in use, otherwise the selected Microsoft account.
@@ -376,6 +523,11 @@ function register(handlers, state) {
             try {
                 detail('protect', TEXT.protecting)
                 snapshot = await pack().backupPersonalFiles(serv)
+                // what a paused session already downloaded is not the player's: restoring it after this one would bring back half files
+                if (snapshot != null && paused != null) {
+                    const ours = new Set(paused.placed)
+                    snapshot.entries = snapshot.entries.filter((e) => !ours.has(`i/${e.relativePath.split(path.sep).join('/')}`))
+                }
             } catch (err) {
                 log().error('Unable to protect personal configuration files before repair.', err)
                 return fail('protect', 'No se pudo preparar la comprobación', 'No pude poner a salvo tus configuraciones, así que no toqué nada.')
@@ -386,18 +538,37 @@ function register(handlers, state) {
             snapshot = null
         }
 
-        if (cleanProtected) {
+        // the journal starts before anything is changed. A quick Play on an installed pack only needs one if it turns out it has to download.
+        let journal = null
+        const openJournal = async () => {
+            journal = await pending().open(id, { mode: verifyOnly ? 'verify' : restoring ? 'restore' : login ? 'play' : 'update', fingerprint, fresh })
+            op.journaled = true
+            journal.snapshot = snapshot
+            pending().write(journal)
+        }
+        if (!login || cleanProtected || fresh || paused != null) await openJournal()
+        checkpoint()
+
+        // a resumed download already cleaned: cleaning again would throw away what it had fetched (unless the pack changed meanwhile)
+        if (cleanProtected && (!journal.cleaned || journal.fingerprint !== fingerprint)) {
             try {
                 detail('clean', restoring ? TEXT.cleaningRestore : TEXT.cleaning)
-                await PackIntegrity.cleanProtectedContent(ConfigManager.getInstanceDirectory(), serv.rawServer.id, restoring ? protectedDifferences : null)
-                await PackIntegrity.removeManifest(ConfigManager.getInstanceDirectory(), serv.rawServer.id)
+                if (!journal.cleaned) await pending().hold(journal)
+                const only = restoring && !journal.cleaned ? protectedDifferences : null
+                journal.cleaned = true
+                journal.fingerprint = fingerprint
+                pending().write(journal)
+                await PackIntegrity.cleanProtectedContent(ConfigManager.getInstanceDirectory(), id, only)
+                await PackIntegrity.removeManifest(ConfigManager.getInstanceDirectory(), id)
             } catch (err) {
                 log().error('Unable to clean protected modpack folders.', err)
                 await restoreSnapshot('cleanup failure')
+                await pending().revert(id).catch((error) => log().error('Unable to undo the cleanup.', error))
                 return fail('clean', 'No se pudo restaurar la versión', 'Cierra Minecraft y cualquier programa que esté usando los archivos del modpack, y vuelve a intentarlo.')
             }
         }
 
+        checkpoint()
         detail('verify', login ? TEXT.wait : restoring ? TEXT.verifyingRestore : TEXT.verifyingInstalled)
 
         const repair = new (rt().FullRepair)(
@@ -411,18 +582,25 @@ function register(handlers, state) {
             try { repair.destroyReceiver() } catch (err) { log().debug('Repair receiver was already closed.', err) }
         }
         repair.spawnReceiver()
-        repair.childProcess.on('error', (err) => log().error('Error during pack repair', err))
-        repair.childProcess.on('close', (code) => { if (code !== 0) log().error(`Full Repair Module exited with code ${code}, assuming error.`) })
+        const receiver = repair.childProcess
+        receiver.on('error', (err) => log().error('Error during pack repair', err))
+        receiver.on('close', (code) => { if (code !== 0 && !op.stop) log().error(`Full Repair Module exited with code ${code}, assuming error.`) })
+        op.childExit = new Promise((resolve) => receiver.once('exit', () => resolve()))
+        op.killers.push(() => receiver.kill())
+        // helios-core never settles its promise if the receiver dies without answering
+        const died = op.childExit.then(() => { throw new Error('the repair process ended unexpectedly') })
+        died.catch(() => {})
 
         log().info('Validating files.')
         detail('verify', login ? TEXT.validating : restoring ? TEXT.comparingRestore : TEXT.comparing)
         clearTransfer()
         let invalidFileCount = 0
         try {
-            invalidFileCount = await repair.verifyFiles((p) => percent(p))
+            invalidFileCount = await abortable(Promise.race([repair.verifyFiles((p) => percent(p)), died]))
             percent(100)
         } catch (err) {
             destroyReceiver()
+            if (op.stop) await op.childExit
             await restoreSnapshot('validation failure')
             log().error('Error during file validation.', err)
             return fail('verify', 'Error al verificar los archivos', err.displayable || 'Revisa el registro del launcher para ver qué pasó.')
@@ -433,13 +611,17 @@ function register(handlers, state) {
             detail('download', login ? TEXT.downloading : restoring ? TEXT.downloadingRestore : TEXT.downloadingUpdate)
             emit('game.progress', { pendingFiles: invalidFileCount })
             try {
-                await repair.download((p, t) => {
+                if (journal == null) await openJournal()
+                checkpoint()
+                await abortable(Promise.race([repair.download((p, t) => {
+                    if (op.stop) return
                     if (t != null) transfer(t.received, t.total, t.bytesPerSecond)
                     percent(p)
-                })
+                }), died]))
                 percent(100)
             } catch (err) {
                 destroyReceiver()
+                if (op.stop) await op.childExit
                 await restoreSnapshot('download failure')
                 log().error('Error during file download.', err)
                 return fail('download', 'Error al descargar archivos', err.displayable || 'Revisa el registro del launcher para ver qué pasó.')
@@ -450,6 +632,7 @@ function register(handlers, state) {
         }
 
         destroyReceiver()
+        checkpoint()
 
         if (snapshot != null) {
             try {
@@ -468,6 +651,9 @@ function register(handlers, state) {
         } catch (err) {
             log().warn('Unable to save the installed pack marker.', err)
         }
+        // the download is complete: from here on, cancelling only means "do not open the game"
+        await pending().commit(id)
+        checkpoint()
 
         if (!login) {
             clearTransfer()
@@ -486,8 +672,8 @@ function register(handlers, state) {
         try {
             const mojang = new (rt().MojangIndexProcessor)(ConfigManager.getCommonDirectory(), serv.rawServer.minecraftVersion)
             const distribution = new (rt().DistributionIndexProcessor)(ConfigManager.getCommonDirectory(), distro, serv.rawServer.id)
-            modLoaderData = await distribution.loadModLoaderVersionJson(serv)
-            versionData = await mojang.getVersionJson()
+            modLoaderData = await abortable(distribution.loadModLoaderVersionJson(serv))
+            versionData = await abortable(mojang.getVersionJson())
         } catch (err) {
             log().error('Unable to prepare Minecraft metadata.', err)
             return fail('metadata', 'Error al iniciar', 'Revisa el registro del launcher para ver qué pasó.')
@@ -497,7 +683,8 @@ function register(handlers, state) {
         if (authUser == null) return fail('no_account', 'Falta tu cuenta', 'Inicia sesión con tu cuenta de Minecraft, o escoge jugar sin conexión, y ahora sí a jugar.')
         log().info(`Sending ${authUser.type === 'offline' ? 'offline player' : 'selected account'} (${authUser.displayName}) to ProcessBuilder.`)
         const pb = new (rt().ProcessBuilder)(serv, versionData, modLoaderData, authUser, appVersion())
-        if (authUser.type === 'offline') await attachSkin(pb, authUser, ConfigManager.getLauncherDirectory())
+        if (authUser.type === 'offline') await abortable(attachSkin(pb, authUser, ConfigManager.getLauncherDirectory()))
+        checkpoint()
         detail('launch', TEXT.launching)
 
         return spawnGame(pb, distro, serv)
@@ -558,9 +745,11 @@ function register(handlers, state) {
         try {
             child = pb.build()
             game.proc = child
+            if (game.op) game.op.closing = true   // the game exists now: cancelling means closing it (stopGame)
             game.stopRequested = false
             state.keepAlive.add('game')
             playtime.start(game.serverId)
+            try { gameproc.remember(core().ConfigManager.getLauncherDirectory(), { pid: child.pid, exe: child.spawnfile, serverId: game.serverId }) } catch (err) { log().warn('Unable to record the game process.', err) }
 
             // build() has just put the pack's mods into the instance's mods folder (Forge/NeoForge 1.20.3+), after the integrity
             // manifest was written. Record what the launcher itself placed, or the next check reports every mod as "added".
@@ -601,6 +790,7 @@ function register(handlers, state) {
         log().info(`Restoring launcher after Minecraft ${source}.`)
         playtime.stop()
         stopSkinServer()
+        try { gameproc.forget(core().ConfigManager.getLauncherDirectory()) } catch (err) { log().warn('Unable to forget the game process.', err) }
         if (game.fallbackTimer != null) { clearTimeout(game.fallbackTimer); game.fallbackTimer = null }
         if (child == null || game.proc === child) game.proc = null
         game.stopRequested = false
@@ -614,97 +804,98 @@ function register(handlers, state) {
         setNavigationPresence()
     }
 
-    async function stopGame() {
+    /** A Minecraft that an earlier session opened and is still running counts as running: it is never opened twice. */
+    let adoption = null
+    function adoptRunningGame() {
+        return (adoption ??= (async () => {
+            const record = await gameproc.recall(core().ConfigManager.getLauncherDirectory())
+            if (record == null || game.proc != null) return
+            const child = gameproc.adopt(record.pid)
+            game.proc = child
+            game.serverId = record.serverId
+            game.stopRequested = false
+            state.keepAlive.add('game')
+            playtime.start(record.serverId)
+            child.once('close', () => finalizeGame(child, game.stopRequested ? 'was stopped' : 'exited', { code: null, signal: null, stopped: game.stopRequested }))
+            setPhase('running', 'play', { pid: child.pid })
+        })().catch((err) => log().warn('Unable to look for a running game.', err)))
+    }
+
+    /** Asks Minecraft to close so it saves, forces it if it does not; only the process this launcher opened. */
+    function stopGame() {
         const child = game.proc
-        if (child == null) { await refreshPackStatus().catch(() => {}); return { stopped: false } }
-        game.stopRequested = true
-        setPhase('stopping', 'play', { pid: child.pid })
-        emit('game.progress', { stage: 'stop', text: TEXT.stopping, percent: 0 })
-
-        const closed = new Promise((resolve) => child.once('close', () => resolve(true)))
-        const closePromise = Promise.race([closed, new Promise((resolve) => setTimeout(() => resolve(false), 4500))])
-        const watchdog = setTimeout(() => {
-            log().warn('Stop watchdog restored the launcher after Minecraft shutdown.')
-            finalizeGame(child, 'stop watchdog')
-        }, 7000)
-        let stopCommandSucceeded = false
-
-        try {
-            if (process.platform === 'win32' && child.pid != null) {
-                await Promise.race([
-                    new Promise((resolve, reject) => childProcess.execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], (error) => (error ? reject(error) : resolve()))),
-                    new Promise((_, reject) => setTimeout(() => reject(new Error('taskkill timed out')), 5000))
-                ])
-                stopCommandSucceeded = true
-            } else {
-                stopCommandSucceeded = child.kill('SIGTERM')
-            }
-        } catch (err) {
-            log().warn('Unable to stop Minecraft cleanly, using the process fallback.', err)
-            try { stopCommandSucceeded = child.kill('SIGKILL') } catch (killErr) { log().error('Unable to stop Minecraft.', killErr) }
-        }
-
-        const closedNormally = await closePromise
-        clearTimeout(watchdog)
-        if (!closedNormally) {
-            log().warn('Minecraft did not emit a close event after being stopped. Restoring the launcher manually.')
-            if (!stopCommandSucceeded) { try { child.kill('SIGKILL') } catch (err) { log().debug('Final Minecraft kill fallback failed or was unnecessary.', err) } }
-            finalizeGame(child, 'stop timeout')
-        } else {
+        if (child == null) return refreshPackStatus().catch(() => {}).then(() => ({ stopped: false }))
+        return (game.stopping ??= (async () => {
+            game.stopRequested = true
+            setPhase('stopping', 'play', { pid: child.pid })
+            emit('game.progress', { stage: 'stop', text: TEXT.stopping, percent: 0 })
+            const result = await gameproc.terminate(child, { gracefulMs: Number(process.env.EMPI_STOP_GRACE_MS) || 15000 })
+            if (!result.gone) log().error('Minecraft did not end after being forced to.')
+            // the process's own 'close' usually gets here first; this covers one that never reports it
+            else await new Promise((resolve) => setTimeout(resolve, 300))
             finalizeGame(child, 'was stopped')
-        }
-        return { stopped: true }
+            return { stopped: true, forced: result.forced }
+        })().finally(() => { game.stopping = null }))
     }
 
     // ---- methods ------------------------------------------------------------------------------------------------------
 
-    handlers.set('game.status', async () => ({ phase: game.phase, mode: game.mode, serverId: game.serverId, pid: game.proc?.pid ?? null, pendingJava: game.pendingJava }))
+    handlers.set('game.status', async () => {
+        await adoptRunningGame()
+        let paused = []
+        try { paused = pending().list().filter((j) => j.serverId !== game.op?.serverId).map((j) => ({ serverId: j.serverId, mode: j.mode, installing: j.fresh })) } catch (err) { log().warn('Unable to list paused downloads.', err) }
+        return { phase: game.phase, mode: game.mode, serverId: game.serverId, pid: game.proc?.pid ?? null, pendingJava: game.pendingJava, paused }
+    })
     handlers.set('stats.playtime', async ({ serverId } = {}) => playtime.summary(typeof serverId === 'string' && serverId ? serverId : null, 7))
 
     handlers.set('pack.status', async ({ id } = {}) => {
         const server = id ? (await core().DistroAPI.getDistribution()).getServerById(id) : (await currentServer()).server
         if (!server) throw new EngineError('no_server', 'no modpack is selected')
-        return pack().status(server)
+        return packStatus(server)
     })
 
     /**
-     * mode: 'auto' (what the pack needs, like the classic button), 'play', 'update', 'restore' or 'verify' (check every file, fetch only the bad ones).
+     * mode: 'auto' (what the pack needs, like the classic button), 'install' (download, never launch), 'play', 'update', 'restore' or 'verify' (check every file, fetch only the bad ones).
+     * 'auto' on a modpack that is not installed installs it and does not launch. With a paused download, this resumes it.
      * Returns as soon as the operation is accepted; everything after that is events.
      */
-    handlers.set('game.start', async ({ mode = 'auto' } = {}) => {
-        if (BUSY.has(game.phase)) throw new EngineError('busy', 'there is already an operation in progress')
-        if (game.phase === 'running' || game.proc != null) throw new EngineError('running', 'Minecraft is already running')
-
+    async function start(mode) {
         const { server } = await currentServer()
         if (!server) throw new EngineError('no_server', 'no modpack is selected')
         const blocked = state.notices && state.notices.gateFor(server.rawServer.id, require('./distro').isWhitelisted(server.rawServer))
         if (blocked) throw new EngineError('blocked', blocked)
-        game.serverId = server.rawServer.id
+        const op = game.op
+        const id = server.rawServer.id
+        op.serverId = id
+        game.serverId = id
         game.pendingJava = null
 
         const status = await pack().status(server)
+        const journal = pending().read(id)
         let chosen = mode === 'auto' ? status.action : mode
-        // "verify" only makes sense for an installed pack that is up to date; otherwise what it needs (install, update, restore) is what runs
-        if (chosen === 'verify' && (!status.installed || status.action !== 'play')) chosen = status.installed ? status.action : 'update'
-        const run = (fn) => Promise.resolve().then(fn).catch((err) => {
-            log().error('Unhandled error during launch/update process.', err)
-            fail('unhandled', 'Error al iniciar', 'Revisa el registro del launcher para ver qué pasó.')
-        })
+        if (journal != null) chosen = journal.mode === 'restore' ? 'restore' : journal.mode === 'verify' ? 'verify' : 'update'
+        else {
+            // "verify" only makes sense for an installed pack that is up to date; otherwise what it needs (install, update, restore) is what runs
+            if (chosen === 'verify' && (!status.installed || status.action !== 'play')) chosen = status.installed ? status.action : 'update'
+            if (mode === 'auto' && !status.installed && chosen === 'play') chosen = 'install'
+            if (mode === 'install' && status.installed && status.action === 'play') return { started: false, reason: 'installed' }
+        }
 
         if (chosen === 'restore') {
             setPhase('restoring', 'restore')
-            run(() => pipeline({ login: false, restoring: true, cleanProtected: true, protectedDifferences: [...status.differences] }))
+            run(op, () => pipeline({ login: false, restoring: true, cleanProtected: true, protectedDifferences: [...status.differences] }))
             return { started: true, mode: 'restore' }
         }
         if (chosen === 'verify') {
             setPhase('updating', 'verify')
-            run(() => pipeline({ login: false, verifyOnly: true }))
+            run(op, () => pipeline({ login: false, verifyOnly: true }))
             return { started: true, mode: 'verify' }
         }
-        if (chosen === 'update') {
+        if (chosen === 'update' || chosen === 'install') {
             setPhase('updating', 'update')
-            run(() => pipeline({ login: false, cleanProtected: true }))
-            return { started: true, mode: 'update' }
+            // a paused Play that had not needed to clean resumes without cleaning
+            run(op, () => pipeline({ login: false, cleanProtected: journal == null || journal.cleaned || journal.mode !== 'play' || status.needsUpdate }))
+            return { started: true, mode: chosen }
         }
 
         const verdict = await pack().verifyBeforeLaunch(server)
@@ -715,11 +906,11 @@ function register(handlers, state) {
         if (verdict.warning) emit('game.notice', { level: 'warning', text: verdict.warning })
 
         setPhase('launching', 'play')
-        run(async () => {
+        run(op, async () => {
             const { ConfigManager } = core()
             const jExe = ConfigManager.getJavaExecutable(server.rawServer.id)
             if (jExe == null) return scanJava(server)
-            const details = await javaScan().validate(rt().ensureJavaDirIsRoot(jExe), javaReq.requirement(server).supported)
+            const details = await abortable(javaScan().validate(rt().ensureJavaDirIsRoot(jExe), javaReq.requirement(server).supported))
             if (details != null) {
                 log().info('Jvm Details', details)
                 return pipeline({ login: true })
@@ -727,6 +918,71 @@ function register(handlers, state) {
             return scanJava(server)
         })
         return { started: true, mode: 'play' }
+    }
+
+    async function startGame(mode) {
+        await adoptRunningGame()
+        if (game.phase === 'running' || game.proc != null) throw new EngineError('running', 'Minecraft is already running')
+        const op = await claim()
+        let accepted = false
+        try {
+            const result = await start(mode)
+            accepted = result.started === true
+            return result
+        } finally {
+            if (!accepted) op.release()
+        }
+    }
+
+    handlers.set('game.start', async ({ mode = 'auto' } = {}) => startGame(mode))
+
+    /** Stops the download or the launch and undoes what that download put. Also discards a paused one. */
+    async function cancel(serverId = null) {
+        await adoptRunningGame()
+        if (game.op && !game.op.closing) {
+            if (serverId && game.op.serverId && game.op.serverId !== serverId) throw new EngineError('busy', 'Hay otra descarga en marcha; cancélala o páusala primero.')
+            return { cancelled: await interrupt('cancel') }
+        }
+        if (game.proc != null) {
+            if (game.phase !== 'launching') return { cancelled: false }
+            await stopGame()
+            return { cancelled: true }
+        }
+        const id = serverId || core().ConfigManager.getSelectedServer()
+        if (pending().read(id) == null) { game.pendingJava = null; return { cancelled: false } }
+        const op = await claim()
+        try {
+            op.serverId = id
+            await pending().settleStale()
+            const installing = pending().read(id).fresh
+            await pending().revert(id)
+            emit('game.cancelled', { serverId: id, installing })
+        } finally {
+            op.release()
+        }
+        await refreshPackStatus().catch(() => {})
+        return { cancelled: true }
+    }
+
+    handlers.set('game.cancel', async ({ serverId } = {}) => cancel(serverId))
+
+    handlers.set('game.pause', async () => {
+        const op = game.op
+        // only a download can be paused; a Java setup or a launch that has not downloaded anything is simply stopped
+        const paused = (await interrupt('pause')) && pending().read(op.serverId) != null
+        return { paused }
+    })
+
+    handlers.set('game.resume', async ({ serverId } = {}) => {
+        const { ConfigManager } = core()
+        const id = serverId || ConfigManager.getSelectedServer()
+        if (pending().read(id) == null) throw new EngineError('nothing_paused', 'No hay ninguna descarga en pausa.')
+        if (id !== ConfigManager.getSelectedServer()) {
+            if (game.op && !game.op.closing) throw new EngineError('busy', 'there is already an operation in progress')
+            ConfigManager.setSelectedServer(id)
+            ConfigManager.save()
+        }
+        return startGame('auto')
     })
 
     /**
@@ -735,40 +991,40 @@ function register(handlers, state) {
      * with mode "java", and java.installed says when it is done.
      */
     handlers.set('java.install', async ({ serverId, update = false } = {}) => {
-        if (BUSY.has(game.phase)) throw new EngineError('busy', 'there is already an operation in progress')
-        if (game.pendingJava == null || serverId) {
-            if (game.phase === 'running' || game.proc != null) throw new EngineError('running', 'Minecraft is already running')
-            const target = await serverFor(serverId)
-            if (!target) throw new EngineError('no_server', 'no modpack is selected')
-            game.serverId = target.rawServer.id
-            game.pendingJava = null   // an old offer no longer applies: this one is for the modpack the player chose
-            setPhase('updating', 'java')
-            Promise.resolve().then(async () => {
-                try {
+        await adoptRunningGame()
+        const standalone = game.pendingJava == null || Boolean(serverId)
+        if (standalone && (game.phase === 'running' || game.proc != null)) throw new EngineError('running', 'Minecraft is already running')
+        const op = await claim()
+        let accepted = false
+        try {
+            if (standalone) {
+                const target = await serverFor(serverId)
+                if (!target) throw new EngineError('no_server', 'no modpack is selected')
+                op.serverId = game.serverId = target.rawServer.id
+                game.pendingJava = null   // an old offer no longer applies: this one is for the modpack the player chose
+                setPhase('updating', 'java')
+                run(op, async () => {
                     const result = await ensureJava(target, { update })
                     emit('java.installed', { serverId: target.rawServer.id, major: result.major, reused: result.reused, exec: result.exec })
                     setPhase('idle')
-                } catch (err) {
-                    log().error('Java installation failed.', err)
-                    fail('java', 'Error al instalar Java', err.message || 'Revisa el registro del launcher para ver qué pasó.')
-                }
-            })
-            return { started: true, standalone: true }
-        }
-        const { server } = await currentServer()
-        if (!server) throw new EngineError('no_server', 'no modpack is selected')
-        game.pendingJava = null
-        setPhase('launching', 'play')
-        Promise.resolve().then(async () => {
-            try {
+                }, 'java', 'Error al instalar Java')
+                accepted = true
+                return { started: true, standalone: true }
+            }
+            const { server } = await currentServer()
+            if (!server) throw new EngineError('no_server', 'no modpack is selected')
+            op.serverId = server.rawServer.id
+            game.pendingJava = null
+            setPhase('launching', 'play')
+            run(op, async () => {
                 await downloadJava(server)
                 await scanJava(server)
-            } catch (err) {
-                log().error('Java installation failed.', err)
-                fail('java', 'Error al instalar Java', err.message || 'Revisa el registro del launcher para ver qué pasó.')
-            }
-        })
-        return { started: true }
+            }, 'java', 'Error al instalar Java')
+            accepted = true
+            return { started: true }
+        } finally {
+            if (!accepted) op.release()
+        }
     })
 
     /**
@@ -804,7 +1060,12 @@ function register(handlers, state) {
         return { dismissed: true }
     })
 
-    handlers.set('game.stop', async () => stopGame())
+    // With a download or a launch in progress and no game yet, "stop" means cancel it.
+    handlers.set('game.stop', async () => {
+        await adoptRunningGame()
+        if (game.proc == null && game.op && !game.op.closing) return { stopped: (await cancel()).cancelled }
+        return stopGame()
+    })
 
     // Test hook (engine/test/lifecycle.mjs): runs the real launch bookkeeping around a stand-in process instead of Minecraft,
     // so start-up detection, stopping and crashes can be tested without a 1.2 GB pack and an account. Off unless the tests turn it on.

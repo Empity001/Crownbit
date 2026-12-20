@@ -13,7 +13,7 @@ internal static class NativeSettings
     // a test run (EMPI_USER_DATA points at a scratch folder) keeps its preferences there, never in the real ones
     private static readonly string FilePath = Environment.GetEnvironmentVariable("EMPI_USER_DATA") is { Length: > 0 } sandbox
         ? Path.Combine(sandbox, "native-ui.json")
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "EmpiLauncher.Native", "ui.json");
+        : Path.Combine(Migracion.Nativo, "ui.json");
 
     private static bool? _splash;
 

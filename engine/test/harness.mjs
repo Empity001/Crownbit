@@ -10,11 +10,11 @@ import { fileURLToPath } from 'node:url'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
-export async function startEngine({ label = 'test', env = {}, prepare } = {}) {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), `empi-${label}-`))
+export async function startEngine({ label = 'test', env = {}, prepare, root: reuse } = {}) {
+    const root = reuse ?? fs.mkdtempSync(path.join(os.tmpdir(), `empi-${label}-`))
     // A test may need files in place before the engine starts (a saved account, for instance).
     if (prepare) prepare({ root, userDir: path.join(root, 'user'), dataDir: path.join(root, 'data') })
-    const pipe = `empi-engine-${label}-${process.pid}`
+    const pipe = `empi-engine-${label}-${process.pid}-${crypto.randomBytes(3).toString('hex')}`
     const token = crypto.randomBytes(16).toString('hex')
     const runtime = process.env.ENGINE_NODE || process.execPath
     const engine = spawn(runtime, [process.env.ENGINE_MAIN || path.join(here, '..', 'src', 'main.js'), '--pipe', pipe, '--token', token, '--user-data', path.join(root, 'user'), '--data-dir', path.join(root, 'data'), '--app-version', '0.0.0-test'],
@@ -30,6 +30,7 @@ export async function startEngine({ label = 'test', env = {}, prepare } = {}) {
 
     const socket = net.connect(`\\\\.\\pipe\\${pipe}`)
     await new Promise((r) => socket.once('connect', r))
+    socket.on('error', () => {})   // a test that kills the engine on purpose writes into a closed pipe
     const waiting = new Map()
     const events = []
     let buffer = ''
@@ -50,11 +51,11 @@ export async function startEngine({ label = 'test', env = {}, prepare } = {}) {
     return {
         call, events, waitFor, output: () => output, root, pid: engine.pid,
         /** Kills the engine and everything it started (repair receiver, game), then deletes the scratch folders. */
-        async stop() {
+        async stop({ keep = false } = {}) {
             socket.destroy()
             try { execFileSync('taskkill', ['/PID', String(engine.pid), '/T', '/F'], { stdio: 'ignore' }) } catch { /* already gone */ }
             await new Promise((r) => setTimeout(r, 600))
-            fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 })
+            if (!keep) fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 })
         }
     }
 }

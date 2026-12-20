@@ -6,11 +6,17 @@
  * provided here, so the modules that already work are reused as they are instead of being rewritten.
  * Nothing in this file talks to a window: there is no window.
  */
+const fs = require('fs')
 const os = require('os')
 const path = require('path')
 
-const APP_NAME = 'Empi Launcher'          // package.json "productName": Electron's userData folder is %APPDATA%\<productName>
-let userData = process.env.EMPI_ENGINE_USER_DATA || path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), APP_NAME)
+const APP_NAME = 'Crownbit'
+// The UI passes --user-data. Without it: %APPDATA%\Crownbit, or the old "Empi Launcher" one while it has not been moved there.
+const roaming = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming')
+const oldData = path.join(roaming, 'Empi Launcher')
+const newData = path.join(roaming, APP_NAME)
+let userData = process.env.EMPI_ENGINE_USER_DATA ||
+    (!fs.existsSync(path.join(newData, 'config.json')) && fs.existsSync(path.join(oldData, 'config.json')) ? oldData : newData)
 let appVersion = process.env.EMPI_ENGINE_APP_VERSION || '0.0.0'
 
 const app = {

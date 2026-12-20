@@ -3,7 +3,7 @@ const fs = require('fs-extra')
 const path = require('path')
 
 const MANIFEST_VERSION = 3
-const MANIFEST_DIRECTORY = '.empilauncher'
+const MANIFEST_DIRECTORY = '.crownbit'
 const MANIFEST_FILE = 'integrity.json'
 const PROTECTED_ROOTS = Object.freeze(['mods', 'resourcepacks', 'shaderpacks'])
 
@@ -48,7 +48,15 @@ function getInstancePath(instanceDirectory, serverId){
 }
 
 function getManifestPath(instanceDirectory, serverId){
-    return path.join(getInstancePath(instanceDirectory, serverId), MANIFEST_DIRECTORY, MANIFEST_FILE)
+    return path.join(markerDirectory(getInstancePath(instanceDirectory, serverId)), MANIFEST_FILE)
+}
+
+/** The instance's own marker folder: ".crownbit" (an ".empilauncher" one is renamed, or keeps being used if it cannot be). */
+function markerDirectory(instancePath){
+    const current = path.join(instancePath, MANIFEST_DIRECTORY)
+    const old = path.join(instancePath, '.empilauncher')
+    if(fs.existsSync(current) || !fs.existsSync(old)) return current
+    try { fs.renameSync(old, current); return current } catch { return old }
 }
 
 function shouldIgnorePackageEntry(fileName){

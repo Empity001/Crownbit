@@ -8,7 +8,10 @@ const logger = LoggerUtil.getLogger('ConfigManager')
 const sysRoot = process.env.APPDATA || (process.platform == 'darwin' ? process.env.HOME + '/Library/Application Support' : process.env.HOME)
 
 const legacyDataPath = path.join(sysRoot, '.helioslauncher')
-const dataPath = path.join(sysRoot, '.EmpiLauncher')
+// .crownbit, or the old folder while it is the only one there (the app renames it on start-up; see Migracion.cs)
+const oldDataPath = path.join(sysRoot, '.EmpiLauncher')
+const newDataPath = path.join(sysRoot, '.crownbit')
+const dataPath = !fs.existsSync(newDataPath) && fs.existsSync(oldDataPath) ? oldDataPath : newDataPath
 
 const launcherDir = require('@electron/remote').app.getPath('userData')
 

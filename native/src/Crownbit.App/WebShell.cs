@@ -17,7 +17,7 @@ internal sealed class WebShell : Window
     {
         CreationProperties = new CoreWebView2CreationProperties
         {
-            UserDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "EmpiLauncher.Native", "web"),
+            UserDataFolder = Path.Combine(Services.Migracion.Nativo, "web"),
             AdditionalBrowserArguments = "--autoplay-policy=no-user-gesture-required",
         },
     };

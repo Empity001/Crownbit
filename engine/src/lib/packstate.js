@@ -9,8 +9,16 @@ const path = require('path')
 const crypto = require('crypto')
 const fs = require('fs-extra')
 
-const PACK_STATE_DIRECTORY = '.empilauncher'
+const PACK_STATE_DIRECTORY = '.crownbit'
 const PACK_STATE_FILE = 'pack-state.json'
+
+/** The instance's own marker folder: ".crownbit" (an ".empilauncher" one is renamed, or keeps being used if it cannot be). */
+function markerDirectory(instancePath) {
+    const current = path.join(instancePath, PACK_STATE_DIRECTORY)
+    const old = path.join(instancePath, '.empilauncher')
+    if (fs.existsSync(current) || !fs.existsSync(old)) return current
+    try { fs.renameSync(old, current); return current } catch { return old }
+}
 
 function stableStringify(value) {
     if (value == null || typeof value !== 'object') return JSON.stringify(value)
@@ -48,7 +56,7 @@ function createPackState({ ConfigManager, PackIntegrity, log }) {
 
     const statePath = (server) => {
         const id = idOf(server)
-        return id == null ? null : path.join(ConfigManager.getInstanceDirectory(), id, PACK_STATE_DIRECTORY, PACK_STATE_FILE)
+        return id == null ? null : path.join(markerDirectory(path.join(ConfigManager.getInstanceDirectory(), id)), PACK_STATE_FILE)
     }
 
     async function readState(server) {
@@ -78,7 +86,7 @@ function createPackState({ ConfigManager, PackIntegrity, log }) {
         if (!(await fs.pathExists(instancePath))) return false
         try {
             // worlds and screenshots are the player's and stay when a modpack is taken off the PC: alone, they are not an installation
-            return (await fs.readdir(instancePath)).some((entry) => entry !== PACK_STATE_DIRECTORY && entry !== 'saves' && entry !== 'screenshots')
+            return (await fs.readdir(instancePath)).some((entry) => entry !== PACK_STATE_DIRECTORY && entry !== '.empilauncher' && entry !== 'saves' && entry !== 'screenshots')
         } catch (err) {
             log.debug('Unable to inspect the local modpack installation.', err)
             return false
@@ -100,7 +108,7 @@ function createPackState({ ConfigManager, PackIntegrity, log }) {
                 if (!isPathInside(instancePath, modulePath)) continue
                 const relativePath = path.relative(instancePath, modulePath)
                 const firstPart = relativePath.split(path.sep)[0].toLowerCase()
-                if (protectedRoots.has(firstPart) || firstPart === PACK_STATE_DIRECTORY) continue
+                if (protectedRoots.has(firstPart) || firstPart === PACK_STATE_DIRECTORY || firstPart === '.empilauncher') continue
                 files.set(relativePath, modulePath)
             } catch (err) {
                 log.debug('Unable to resolve a personal pack file for backup.', err)
@@ -113,7 +121,7 @@ function createPackState({ ConfigManager, PackIntegrity, log }) {
         const files = personalFiles(server)
         if (files.length === 0) return null
         const backupRoot = path.join(
-            ConfigManager.getDataDirectory(), '.empi-cache', 'restore-backups',
+            ConfigManager.getDataDirectory(), '.crownbit-cache', 'restore-backups',
             `${server.rawServer.id}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`
         )
         const entries = []

@@ -50,7 +50,9 @@ require('./handlers/report').register(handlers, state)
 
 const ipc = createServer({
     pipeName, token, handlers, log,
-    onIdle: () => {
+    onIdle: async () => {
+        // without the interface a download is not left running: it is paused (a running game keeps the engine alive as before)
+        try { await state.beforeExit?.() } catch (err) { log.error('Unable to pause after the interface left.', err) }
         if (state.keepAlive.size === 0) { log.info('UI disconnected, exiting.'); process.exit(0) }
     }
 })

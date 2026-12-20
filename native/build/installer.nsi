@@ -3,9 +3,10 @@
 ;
 ; It is written to be started by the classic (Electron) launcher's auto-update as well as by a person:
 ;   electron-updater runs   <installer> --updated /S --force-run /D=<folder of the classic install>
-; and what that has to achieve is: the classic launcher disappears, the native one takes its place (same folder, same
-; "Crownbit.exe" name, same shortcuts, same entry in Apps) and starts. Accounts, settings and game files live in the
-; user's data folders, not here, so removing the old program never touches them.
+; and what that has to achieve is: the classic launcher disappears, the native one takes its place (a sibling "Crownbit"
+; folder instead of "Empi Launcher", same "Crownbit.exe" name, same shortcuts, same entry in Apps) and starts. Accounts,
+; settings and game files live in the user's data folders, not here, so removing the old program never touches them
+; (the launcher itself moves those to their Crownbit names on its first start: Services/Migracion.cs).
 ;
 ; The same protocol is what this installer's own uninstaller answers, so native -> native updates use the same path.
 Unicode true
@@ -23,8 +24,9 @@ SetCompressorDictSize 32
   !define APP_GUID "92d6aedd-bdac-570e-bceb-809ff607ae5b"
 !endif
 !define APP_NAME "Crownbit"
-; The folder keeps its old name: upgrades land on top of the previous install and nothing gets orphaned.
-!define FOLDER_NAME "Empi Launcher"
+!define FOLDER_NAME "Crownbit"
+; Where installations up to 4.0.x live. An update pointed there is redirected next to it, and the old program is removed.
+!define OLD_FOLDER_NAME "Empi Launcher"
 !ifndef SHORTCUT_NAME
   !define OLD_SHORTCUT "Empi Launcher"
   !define SHORTCUT_NAME "${APP_NAME}"   ; tests build with another name so they never touch a real shortcut
@@ -82,20 +84,26 @@ Var FellBack
 ; program's path, never by name: an unrelated Electron app (another launcher, an editor) must not be touched. The uninstaller
 ; itself is spared because it can be running from that very folder.
 !macro CloseAppsIn DIR
-  FileOpen $9 "$TEMP\empi-close.ps1" w
+  FileOpen $9 "$TEMP\crownbit-close.ps1" w
   FileWrite $9 "param([string]$$dir)$\r$\n"
   FileWrite $9 "$$prefix = $$dir.TrimEnd('\') + '\'$\r$\n"
   FileWrite $9 "Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$prefix, [StringComparison]::OrdinalIgnoreCase) -and $$_.Name -notlike 'Uninstall*' } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }$\r$\n"
   FileClose $9
-  nsExec::Exec 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$TEMP\empi-close.ps1" -dir "${DIR}"'
+  nsExec::Exec 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$TEMP\crownbit-close.ps1" -dir "${DIR}"'
   Pop $9
-  Delete "$TEMP\empi-close.ps1"
+  Delete "$TEMP\crownbit-close.ps1"
 !macroend
 
-; $INSTDIR must end in "\Empi Launcher": the uninstaller deletes the whole folder, so a folder someone else owns
-; (Documents, Desktop) can never end up being it. Choosing "C:\Games" installs into "C:\Games\Empi Launcher".
+; $INSTDIR must end in "\Crownbit": the uninstaller deletes the whole folder, so a folder someone else owns
+; (Documents, Desktop) can never end up being it. Choosing "C:\Games" installs into "C:\Games\Crownbit", and an old
+; "C:\Games\Empi Launcher" (what the registry and the classic updater hand over) becomes "C:\Games\Crownbit".
 !macro EnsureAppFolder
   StrCpy $R8 $INSTDIR "" -14
+  ${If} $R8 == "\${OLD_FOLDER_NAME}"
+    StrCpy $INSTDIR $INSTDIR -14
+    StrCpy $INSTDIR "$INSTDIR\${FOLDER_NAME}"
+  ${EndIf}
+  StrCpy $R8 $INSTDIR "" -9
   ${If} $R8 != "\${FOLDER_NAME}"
     StrCpy $INSTDIR "$INSTDIR\${FOLDER_NAME}"
   ${EndIf}
@@ -110,13 +118,13 @@ Function EnsureWritableFolder
   ClearErrors
   CreateDirectory "$INSTDIR"
   ClearErrors
-  FileOpen $0 "$INSTDIR\.empi-write-test" w
+  FileOpen $0 "$INSTDIR\.crownbit-write-test" w
   ${If} ${Errors}
     StrCpy $INSTDIR "${FALLBACK_DIR}"
     StrCpy $FellBack 1
   ${Else}
     FileClose $0
-    Delete "$INSTDIR\.empi-write-test"
+    Delete "$INSTDIR\.crownbit-write-test"
   ${EndIf}
   Pop $0
 FunctionEnd
@@ -271,11 +279,19 @@ Section "Instalar"
     !endif
   ${EndIf}
 
-  Call RemovePrevious
-  !ifdef OLD_SHORTCUT
-    Delete "$DESKTOP\${OLD_SHORTCUT}.lnk"
-    Delete "$SMPROGRAMS\${OLD_SHORTCUT}.lnk"
-  !endif
+  ; When the new folder is apart from the old one, the new program is written first and the old one removed only afterwards: an
+  ; install that fails leaves the person with the launcher they had. In the same folder (or inside it), the old one goes first.
+  StrLen $R1 "$OldDir\"
+  StrCpy $R2 "$INSTDIR\" $R1
+  StrCpy $R3 0
+  ${If} $OldDir != ""
+    ${If} $R2 == "$OldDir\"
+      StrCpy $R3 1
+      Call RemovePrevious
+    ${Else}
+      !insertmacro CloseAppsIn "$OldDir"
+    ${EndIf}
+  ${EndIf}
 
   ; A copy that was not the registered one (a leftover folder, another location) still has to be stopped before its files are replaced.
   ${If} $INSTDIR != $OldDir
@@ -285,6 +301,15 @@ Section "Instalar"
   DetailPrint "Instalando ${APP_NAME} ${VERSION}..."
   SetOutPath "$INSTDIR"
   File /r "${STAGE}\*.*"
+
+  ; (its uninstaller also removes its registry entries and shortcuts, which is why they are written after this)
+  ${If} $R3 = 0
+    Call RemovePrevious
+  ${EndIf}
+  !ifdef OLD_SHORTCUT
+    Delete "$DESKTOP\${OLD_SHORTCUT}.lnk"
+    Delete "$SMPROGRAMS\${OLD_SHORTCUT}.lnk"
+  !endif
 
   WriteUninstaller "$INSTDIR\${UNINSTALL_EXE}"
 
@@ -325,7 +350,7 @@ Section "Uninstall"
   SetShellVarContext current
 
   ; Only ever delete a folder that is ours by name (see EnsureAppFolder). Data is elsewhere and stays.
-  StrCpy $R8 $INSTDIR "" -14
+  StrCpy $R8 $INSTDIR "" -9
   ${If} $R8 != "\${FOLDER_NAME}"
     MessageBox MB_OK|MB_ICONSTOP "La carpeta $INSTDIR no parece la de ${APP_NAME}; no se borra nada." /SD IDOK
     Abort

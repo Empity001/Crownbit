@@ -81,7 +81,12 @@ function register(handlers, state) {
         const m = process.memoryUsage()
         return { rssMB: +(m.rss / 1048576).toFixed(1), heapUsedMB: +(m.heapUsed / 1048576).toFixed(1), externalMB: +(m.external / 1048576).toFixed(1) }
     })
-    handlers.set('engine.shutdown', async () => { setImmediate(() => process.exit(0)); return { bye: true } })
+    handlers.set('engine.shutdown', async () => {
+        // a download in progress is left paused before the process ends
+        try { await state.beforeExit?.() } catch (err) { state.log.error('Unable to pause before closing.', err) }
+        setTimeout(() => process.exit(0), 100)   // lets the reply reach the interface
+        return { bye: true }
+    })
 
     handlers.set('config.get', async () => {
         const { ConfigManager } = ensureCore(state)
