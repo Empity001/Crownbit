@@ -812,7 +812,8 @@ function pintarFila(animar) {
   colocarFila(true);
   if (!animar) return;
   /* las que se van caen por abajo; las nuevas entran desde abajo; las demás se hacen a un lado */
-  salen.forEach(b => { b.style.pointerEvents = 'none'; anim(b, [{ translate: '0 0', opacity: b.style.opacity || 1 }, { translate: '0 340px', opacity: 0 }], { duration: 360, easing: E.sale, fill: 'forwards' }).onfinish = () => b.remove(); });
+  /* por encima de la que ocupa su sitio, y acelerando: si no, la tapan y parece que desaparece sin más */
+  salen.forEach(b => { b.style.pointerEvents = 'none'; b.style.zIndex = 11; const op = b.style.opacity || 1; anim(b, [{ translate: '0 0', opacity: op }, { opacity: op, offset: .6 }, { translate: '0 420px', opacity: 0 }], { duration: 440, easing: 'cubic-bezier(.45,0,.8,.45)', fill: 'forwards' }).onfinish = () => b.remove(); });
   ids.forEach(id => { if (antes[id] && !entran.includes(id) && bloques[id]) flip(bloques[id], antes[id], 380); });
   entran.forEach(id => { if (id !== MAS) anim(bloques[id], [{ translate: '0 360px', opacity: 0 }, { translate: '0 0', opacity: 1 }], { duration: 440, delay: 80, easing: E.llega, fill: 'backwards' }); });
 }
@@ -2285,9 +2286,10 @@ function modoJugar(j) {
   if (fueraWL(j)) return 'bloqueado';
   const v = version(j), d = descDe(j, v);
   if (d) return d.estado === 'error' ? 'error' : d.estado === 'cola' ? 'cola' : d.estado === 'pausa' ? 'pausa' : 'progreso';
+  /* antes que instalar o actualizar: el motor tampoco deja hacer ninguna de las dos en mantenimiento */
+  if (mantBloquea(j)) return 'mantenimiento';
   if (!v.instalada) return 'instalar';
-  if (iraAct(j, v)) return 'actualizar';
-  return mantBloquea(j) ? 'mantenimiento' : 'jugar';
+  return iraAct(j, v) ? 'actualizar' : 'jugar';
 }
 const sufijoEstado = j => `${hayAct(j) ? 'u' : ''}${instalado(j) ? '' : 'n'}${DESCS.some(d => d.id === j.id) ? 'd' : ''}${j.whitelist ? (fueraWL(j) ? 'x' : 'w') : ''}${mantActiva(j.mant) ? 'm' : ''}`;
 function etiquetaEstado(j) {
