@@ -152,6 +152,12 @@ public sealed class Launcher : IAsyncDisposable
         if (name != null) Notice?.Invoke($"Perfil {name}.");
     }
 
+    /// <summary>One look at the published fingerprints (distro.poll). With Cambio the engine already holds the new index: ReloadDistroAsync shows it.</summary>
+    public Task<PollResult> PollDistroAsync() => Client.CallAsync<PollResult>("distro.poll", timeout: TimeSpan.FromSeconds(90));
+
+    /// <summary>Disk a modpack takes now, and needs to be installed (pack.size).</summary>
+    public Task<PackSize> PackSizeAsync(string id) => Client.CallAsync<PackSize>("pack.size", new { id }, TimeSpan.FromSeconds(60));
+
     private async Task SwitchAsync(string id)
     {
         var before = HostId;

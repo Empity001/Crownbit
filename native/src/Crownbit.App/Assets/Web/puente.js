@@ -1,4 +1,5 @@
 /* Versión B: conecta los botones del prototipo con el motor. */
+const AYUDA_SKIN = 'Pega el id de la skin (16 letras y números) o su enlace namemc.com/skin/…. Por nombre de jugador no se puede: NameMC no lo permite.';
 if (window.__cb) {
   const enviar = m => window.chrome.webview.postMessage(m);
   document.body.classList.add('real');
@@ -34,12 +35,47 @@ if (window.__cb) {
   };
   window.cbNoArranco = () => { if (carga && carga.motor && !carga.listo) cancelarCarga(false); };
   /* instalar solo descarga; actualizar usa lo que toque. Ninguno abre el juego. */
-  iniciarDescarga = (j, v = version(j)) => {
+  const midiendo = new Set();
+  iniciarDescarga = async (j, v = version(j)) => {
     if (fueraWL(j)) { avisar(motivoWL(j)); return; }
+    if (midiendo.has(v.id)) return;
     canceladas.delete(v.id);
     SON.ok(); avisar(`Preparando ${j.nombre}…`);
+    if (!v.instalada) {
+      midiendo.add(v.id);
+      const d = await medir(v.id);
+      midiendo.delete(v.id);
+      if (d && d.libre < d.necesario) { sinEspacio(j, v, 'instalar', d.necesario, d.libre); return; }
+    }
     enviar({ t: 'instalar', host: j.id, id: v.id });
   };
+
+  /* disco: lo que ocupa (o necesita) cada versión, medido por el motor */
+  const disco = {}, esperaDisco = {};
+  const pedirDisco = id => enviar({ t: 'disco', id });
+  const medir = id => new Promise(ok => { (esperaDisco[id] ||= []).push(ok); pedirDisco(id); setTimeout(() => ok(null), 5000); });
+  const filaDisco = v => {
+    const d = disco[v.id], t = v.instalada ? 'Ocupando' : 'Espacio necesario';
+    if (!d) return [t, '…'];
+    if (v.instalada) return [t, fmtMB(d.usado)];
+    return [t, h('span', d.libre < d.necesario ? { style: 'color:var(--error)' } : {}, `Aprox. ${fmtMB(d.necesario)} (tienes ${fmtMB(d.libre)} libres)`)];
+  };
+  /* solo cambia ese dato: repintar la ficha cada pocos segundos quitaría el foco */
+  window.cbDisco = d => {
+    disco[d.id] = d;
+    (esperaDisco[d.id] || []).splice(0).forEach(f => f(d));
+    const j = estado.detalle && juego(estado.foco);
+    if (!j || version(j).id !== d.id) return;
+    const dt = [...document.querySelectorAll('#detalle .datos dt')].find(x => x.textContent === 'Ocupando' || x.textContent === 'Espacio necesario');
+    if (!dt) return;
+    const [t, valor] = filaDisco(version(j));
+    dt.textContent = t; dt.nextElementSibling.replaceChildren(valor);
+  };
+  setInterval(() => { /* los mundos crecen con el juego abierto */
+    const j = estado.detalle && juego(estado.foco); if (!j || j.quitado) return;
+    const v = version(j);
+    if (mcAbierto || (carga && carga.real) || descDe(j, v)?.estado === 'activa') pedirDisco(v.id);
+  }, 5000);
   irAVerificar = id => { const j = juego(id) || actual(); if (j) enviar({ t: 'reparar', host: j.id, id: version(j).id }); };
 
   /* desinstalar: primero el tamaño real, luego el diálogo del prototipo */
@@ -105,6 +141,8 @@ if (window.__cb) {
     const [j, v] = buscarVersion(n.id); if (!j) return;
     const d = DESCS.find(x => x.real && x.vid === v.id);
     Object.assign(v, { v: n.v, instalada: n.instalada, act: n.act, capturas: n.capturas });
+    delete disco[v.id];
+    if (estado.detalle && estado.foco === j.id && version(j) === v) pedirDisco(v.id);
     if (n.pausa && !canceladas.has(v.id)) { /* se quedó a medias (pausa o fallo): sigue ahí para reanudar o cancelar */
       if (!d) DESCS.push(descarga(j, v, 'pausa')); else if (d.estado !== 'pausa') { d.estado = 'pausa'; estadoPausa(d); }
     } else if (d) {
@@ -120,6 +158,7 @@ if (window.__cb) {
   window.cbJava = d => {
     const [j] = buscarVersion(d.id); if (!j) return;
     const c = cfg(j.id); c.cargado = d.id; c.memoria = d.max; c.args = d.args; c.auto = d.auto;
+    c.recomendada = d.rec ?? null;
     j.java = d.major; c.java = d.ruta ? 'Personalizado: ' + d.ruta.split(/[\\/]/).slice(-3).join('\\') : `Java ${d.major} (recomendado)`;
     if (estado.panel === 'ajustes' && estado.pestAjustes === 'java') pintarAjustes();
   };
@@ -134,14 +173,17 @@ if (window.__cb) {
   const jugadoEn = s => s == null ? '—' : s < 60 ? '0 min' : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min`;
   datosDe = (j, pedir) => {
     const v = version(j), f = fichas[v.id];
-    if (pedir || !f) enviar({ t: 'ficha', id: v.id });
+    if (!j.quitado) {
+      if (pedir || !f) enviar({ t: 'ficha', id: v.id });
+      if (pedir || !disco[v.id]) pedirDisco(v.id);
+    }
     const x = (hay, texto) => !f ? '…' : hay ? texto() : '—';
     return [
       ['Última partida', x(f && f.segundos != null, () => f.ultima ? haceCuanto(f.ultima) : f.segundos ? 'Hace más de 2 meses' : 'Sin jugar')],
       ['Tiempo jugado', x(true, () => jugadoEn(f.segundos))],
-      ['Ocupa en disco', x(f && f.disco != null, () => !v.instalada ? 'No instalado' : fmtMB(Math.round(f.disco / 1048576)))],
+      filaDisco(v),
       ['Mods opcionales', x(f && f.mods, () => f.mods.total ? `${f.mods.activos} de ${f.mods.total}` : 'Ninguno')],
-      ['Memoria', x(f && f.memoria, () => f.memoria.toLocaleString('es-ES') + ' GB')],
+      ['Memoria', x(f && f.memoria, () => f.memoria.toLocaleString('es-ES') + ' GB' + (f.recomendada ? ` (recomendada ${f.recomendada.toLocaleString('es-ES')} GB)` : ''))],
       ['Minecraft', x(f && f.mc, () => f.mc)],
       ['Java', x(f && f.java, () => f.java.ok ? String(f.java.major) : f.java.auto ? `${f.java.major} (se instala solo)` : `Falta ${f.java.major}`)]
     ];
@@ -218,6 +260,91 @@ if (window.__cb) {
 
   window.cbCuentas = d => { cuentas = d.cuentas; actualCuenta = d.cuenta; ponerCuentas(); cabProto(); if (estado.panel === 'ajustes') ajustesProto(); };
   window.cbAviso = t => avisar(t);
+  window.memRecomendada = j => cfg(j.id).recomendada ?? null;
+
+  window.quitarCuenta = n => { const c = cuentas.find(x => x.nombre === n); if (c) enviar({ t: 'quitarCuenta', id: c.id }); };
+
+  /* skin de NameMC: solo para quien juega sin conexión */
+  const skin = { texto: '', estado: '', error: false };
+  const pintarCuenta = () => { if (estado.panel === 'ajustes' && estado.pestAjustes === 'cuenta') ajustesProto(); };
+  const decirSkin = (texto, error = false) => { skin.estado = texto; skin.error = error; pintarCuenta(); };
+  window.hojaPiel = () => {
+    const c = cuentas.find(x => x.nombre === estado.cuenta);
+    if (!c?.sinConexion) return null;
+    const usar = () => {
+      if (!skin.texto) { SON.error(); decirSkin('Pega el id de la skin o su enlace de NameMC.', true); return; }
+      SON.ok(); decirSkin('Aplicando skin…'); enviar({ t: 'piel', texto: skin.texto });
+    };
+    return [h('div', { class: 'ajuste alto' }, h('span', { class: 'rot' }, 'Skin (NameMC)'), h('span', { class: 'des' }, AYUDA_SKIN),
+      entradaTexto(skin.texto, 'Skin de NameMC', v => skin.texto = v.trim(), '', { placeholder: 'Id o enlace de la skin', onkeydown: e => { if (e.key === 'Enter') usar(); } }),
+      h('div', { class: 'der' },
+        c.frente && h('img', { src: c.frente, alt: 'Tu skin actual', style: 'width:48px;height:96px;image-rendering:pixelated' }),
+        boton({ onclick: usar }, 'Usar skin'),
+        c.piel && boton({ onclick: () => { SON.cerrar(); decirSkin('Quitando skin…'); enviar({ t: 'pielQuitar' }); } }, 'Quitar skin')),
+      h('span', { class: 'des', role: 'status', style: skin.error ? 'color:var(--error)' : '' }, skin.estado))];
+  };
+  window.cbPiel = d => {
+    if (d.ok) skin.texto = '';
+    else if (!(estado.panel === 'ajustes' && estado.pestAjustes === 'cuenta')) { SON.error(); avisar(d.error); }
+    decirSkin(d.ok ? (d.id ? 'Skin lista. La verás al jugar.' : 'Skin quitada.') : d.error, !d.ok);
+  };
+
+  /* modpacks en vivo: la app avisa que cambiaron; la fila sigue siendo del jugador */
+  window.cbRecarga = si => { const e = document.querySelector('#recarga'); if (e) e.hidden = !si; };
+  const enUso = id => DESCS.some(d => d.id === id) || carga?.id === id || vistaDesc?.d.id === id
+    || (estado.detalle && estado.foco === id) || (estado.panel === 'ajustes' && estado.packAjustes === id);
+  const repintar = () => {
+    const hay = id => JUEGOS.some(j => j.id === id);
+    for (const lista of [RECIENTES, guardado.favs]) for (let i = lista.length - 1; i >= 0; i--) if (!hay(lista[i])) lista.splice(i, 1);
+    guardar();
+    if (centroPendiente && !hay(centroPendiente)) centroPendiente = null;
+    if (forzado && !hay(forzado)) forzado = null;
+    if (estado.sel && !hay(estado.sel)) estado.sel = null;
+    if (estado.packAjustes && !hay(estado.packAjustes)) estado.packAjustes = null;
+    if (estado.foco !== MAS && !hay(estado.foco)) estado.foco = focoInicial();
+    fondoActual = null; /* el fondo puede ser otro con el mismo juego */
+    if (estado.panel) filaSucia = true;
+    pintarFila(); actualizarBarra(); refrescarEstados();
+    if (estado.detalle) pintarDetalle(false);
+    if (estado.panel === 'ajustes') ajustesProto();
+    else if (estado.panel === 'todos') pintarTodos();
+  };
+  /* los que ya no se publican pero estaban en uso: se van al soltarlos */
+  let tQuitar = 0;
+  const purgar = () => {
+    let fuera = false;
+    for (let i = JUEGOS.length - 1; i >= 0; i--) if (JUEGOS[i].quitado && !enUso(JUEGOS[i].id)) { JUEGOS.splice(i, 1); fuera = true; }
+    if (!JUEGOS.some(j => j.quitado)) { clearInterval(tQuitar); tQuitar = 0; }
+    return fuera;
+  };
+  window.cbJuegos = d => {
+    if (!d.juegos.length) return;
+    NOVEDADES.splice(0, NOVEDADES.length, ...d.novedades);
+    const tocados = new Set([...d.cambiados, ...d.nuevos]);
+    d.juegos.forEach(n => {
+      const j = juego(n.id);
+      if (!j) { const nuevo = window.aJuego(n, JUEGOS.length); nuevo.fav = false; JUEGOS.push(nuevo); return; }
+      const bajando = v => DESCS.some(x => x.vid === v.id);
+      const versiones = n.versiones.map(nv => {
+        const v = j.versiones.find(x => x.id === nv.id);
+        if (!v) return nv;
+        return Object.assign(v, bajando(v) ? { nombre: nv.nombre } : nv); /* la que se está bajando no se toca */
+      });
+      versiones.push(...j.versiones.filter(v => bajando(v) && !versiones.includes(v)));
+      Object.assign(j, { nombre: n.nombre, desc: n.desc || '', icono: n.icono, banner: n.banner, fondo: n.fondo, versiones });
+      delete j.quitado;
+      if (bloques[j.id]) bloques[j.id]._marca = null; /* la tarjeta se vuelve a dibujar */
+      /* un modpack con perfiles puede haber cambiado solo en uno de ellos */
+      if ([j.id, ...versiones.map(v => v.id)].some(id => tocados.has(id))) {
+        const c = cfg(j.id); c.cargado = null;
+        versiones.forEach(v => { delete fichas[v.id]; delete modsReales[v.id]; delete disco[v.id]; });
+      }
+    });
+    JUEGOS.forEach(j => { if (!d.juegos.some(n => n.id === j.id)) j.quitado = true; });
+    purgar();
+    if (!tQuitar && JUEGOS.some(j => j.quitado)) tQuitar = setInterval(() => { if (purgar()) repintar(); }, 1000);
+    repintar();
+  };
   window.cbVerificar = () => { };
 }
 
@@ -332,6 +459,7 @@ window.cbMandoSteam = d => { window.__famSteam = d && d.fam; };
       h('p', {}, 'Nombre de 3 a 16 letras, números o guion bajo.'),
       entradaTexto('', 'Nombre de jugador', v => nombre = v.trim(), '', { placeholder: 'Nombre de jugador', maxlength: '16' }),
       entradaTexto('', 'Skin de NameMC', v => piel = v.trim(), '', { placeholder: 'Skin de NameMC (opcional)' }),
+      h('p', { class: 'tenue' }, AYUDA_SKIN),
       h('div', { class: 'dialogo-botones' },
         boton({ class: 'primario', onclick: () => { if (!/^\w{3,16}$/.test(nombre)) { avisar('Usa de 3 a 16 letras, números o guion bajo'); return; } cerrarDialogo(); nativo({ t: 'offline', nombre, piel }); } }, 'Entrar'),
         boton({ onclick: () => cerrarDialogo() }, 'Cancelar')));

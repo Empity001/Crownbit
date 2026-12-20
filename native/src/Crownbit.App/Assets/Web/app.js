@@ -204,6 +204,10 @@ function flotante(vidrio) {
 const boton = (attrs, ...hijos) => pieza(h('button', { type: 'button', ...attrs, class: 'bt ' + (attrs.class || '') }, ...hijos));
 const campo = (attrs, ...hijos) => esc(h('div', { ...attrs, class: 'campo foco ' + (attrs.class || '') }, ...hijos));
 
+/* #recarga (marco mientras se recargan los modpacks) lo muestra puente.js; aquí solo se anuncia al lector de pantalla */
+new MutationObserver(() => { $('#recarga-txt').textContent = $('#recarga').hidden ? '' : 'Actualizando modpacks…'; })
+  .observe($('#recarga'), { attributes: true, attributeFilter: ['hidden'] });
+
 /* ---------- sonido ---------- */
 /* Efectos: elementos Audio (en file:// no hay fetch). Música: Web Audio desde sonidos/musica-menu.js para que el bucle no tenga hueco.
    Los archivos ya traen su volumen relativo. */
@@ -1165,6 +1169,20 @@ function favorito(id) {
   if (estado.panel === 'todos') pintarRejilla(0);
   avisar(j.fav ? (filaIds().includes(id) ? `${j.nombre} queda en favoritos` : `${j.nombre} queda en favoritos y saldrá en el inicio cuando la juegues`) : `${j.nombre} ya no es favorito`);
 }
+/* solo sale de la fila: no toca archivos y sigue en «Todos» */
+function quitarDeInicio(id) {
+  if (estado.detalle) cerrarDetalle();
+  for (const lista of [RECIENTES, guardado.favs]) { const i = lista.indexOf(id); if (i >= 0) lista.splice(i, 1); }
+  juego(id).fav = false;
+  if (centroPendiente === id) centroPendiente = null;
+  if (forzado === id) forzado = null;
+  guardar(); SON.cerrar();
+  estado.foco = focoInicial();
+  if (estado.panel) { filaSucia = true; if (estado.panel === 'todos') pintarRejilla(0); }
+  else { pintarFila(); bloques[estado.foco]?.focus({ preventScroll: true }); }
+  actualizarBarra();
+  avisar('Quitado del inicio. Sigue en Todos.');
+}
 /* ---------- menús (contextual y desplegables) ---------- */
 let menus = [];
 function cerrarMenu(desde = 0) {
@@ -1230,12 +1248,14 @@ function menuJuego(id, e) {
   audio(); SON.abrir();
   const j = juego(id), p = local(e);
   if (estado.panel === 'todos') seleccionar(id);
+  const enInicio = Object.values(lugares()).includes(id);
   menu(p.x, p.y, [
     { texto: 'Detalle', icono: 'ui/detalle', accion: () => irADetalle(id) },
     { texto: 'Versión', icono: 'ui/version', sub: itemsVersion(j) },
     { texto: j.fav ? 'Quitar favorito' : 'Favorito', icono: j.fav ? 'ui/favorito' : 'ui/favorito_vacio', accion: () => favorito(id) },
     { texto: 'Carpeta de la instancia', icono: 'ui/carpeta', accion: () => abrirCarpeta(rutaInstancia(j)) },
-    { texto: 'Verificar y reparar', icono: 'ui/reparar', accion: () => irAVerificar(id) }
+    { texto: 'Verificar y reparar', icono: 'ui/reparar', accion: () => irAVerificar(id) },
+    ...(enInicio ? [{ texto: 'Quitar del inicio', icono: 'ui/cerrar', accion: () => quitarDeInicio(id) }] : [])
   ]);
 }
 /* ficha de un juego que no está en la fila: entra en ella solo mientras está abierta */
@@ -1775,12 +1795,29 @@ function fichasPack(j) {
     }, fuera ? j.nombre : 'Otro…', pix('abajo', .5)));
 }
 
+function pedirQuitarCuenta(n) {
+  SON.aviso();
+  const no = boton({ onclick: () => { SON.cerrar(); cerrarDialogo(); } }, 'Cancelar');
+  dialogoNuevo('Quitar cuenta', h('p', {}, `¿Quitar ${n} de Crownbit? Tendrás que volver a iniciar sesión para usarla.`), h('div', { class: 'dialogo-botones' },
+    boton({ class: 'peligro', onclick: () => {
+      SON.ok(); cerrarDialogo();
+      if (window.quitarCuenta) window.quitarCuenta(n);
+      else { /* demo */
+        estado.cuentas = estado.cuentas.filter(x => x !== n);
+        if (estado.cuenta === n) estado.cuenta = estado.cuentas[0] || null;
+        pintarCab(); pintarAjustes(); refrescarEstados(); avisar('Cuenta quitada.');
+      }
+      panelEl?.querySelector('.fila-v, .ajuste .der button')?.focus({ preventScroll: true });
+    } }, 'Quitar'), no));
+  no.focus({ preventScroll: true });
+}
 const HOJAS = {
   cuenta() {
     const filas = estado.cuentas.map(n => {
       const s = n === estado.cuenta;
-      return boton({ class: 'fila-v' + (s ? ' activo' : ''), 'aria-pressed': String(s), onclick: () => { estado.cuenta = n; SON.ok(); pintarCab(); pintarAjustes(); refrescarEstados(); } },
+      const fila = boton({ class: 'fila-v' + (s ? ' activo' : ''), 'aria-pressed': String(s), onclick: () => { estado.cuenta = n; SON.ok(); pintarCab(); pintarAjustes(); refrescarEstados(); } },
         caraDe(n, 'ico ico2 cara'), h('span', {}, h('span', { class: 'nom' }, n), h('br'), h('span', { class: 'nota' }, window.etiquetaCuenta?.(n) || 'Cuenta de Microsoft')), s && h('span', { class: 'mono ok' }, 'SELECCIONADA'));
+      return h('div', { class: 'cuenta-linea' }, fila, boton({ class: 'quitar-cuenta', 'aria-label': `Quitar la cuenta ${n}`, onclick: () => pedirQuitarCuenta(n) }, 'Quitar'));
     });
     let alta = null;
     if (estado.nuevaCuenta) {
@@ -1800,7 +1837,8 @@ const HOJAS = {
         REAL && boton({ onclick: () => window.dialogoSinConexion() }, 'Jugar sin conexión'),
         estado.cuenta && boton({ onclick: () => dialogoNuevo('Cerrar sesión', h('p', {}, `¿Cerrar la sesión de ${estado.cuenta}?`), h('div', { class: 'dialogo-botones' },
           boton({ class: 'peligro', onclick: () => { cerrarDialogo(); avisar(`Sesión de ${estado.cuenta} cerrada`); estado.cuentas = estado.cuentas.filter(n => n !== estado.cuenta); estado.cuenta = estado.cuentas[0] || null; SON.cerrar(); pintarCab(); pintarAjustes(); refrescarEstados(); } }, 'Cerrar sesión'),
-          boton({ onclick: () => cerrarDialogo() }, 'Cancelar'))) }, 'Cerrar sesión')))
+          boton({ onclick: () => cerrarDialogo() }, 'Cancelar'))) }, 'Cerrar sesión'))),
+      ...[].concat(window.hojaPiel?.() || []) /* skin de NameMC: la arma puente.js en cuentas sin conexión */
     ];
   },
   juego(j) {
@@ -1853,6 +1891,8 @@ const HOJAS = {
       valor.textContent = gb(v);
       barraMem.setAttribute('aria-valuenow', v); barraMem.setAttribute('aria-valuetext', gb(v));
     };
+    const rec = window.memRecomendada?.(j) ?? null;
+    if (rec) segs[Math.max(0, Math.min(29, Math.round(rec * 2) - 3))].classList.add('rec'); /* el último cuadro que se enciende con ese valor */
     poner(c.memoria);
     const desdeX = e => { const r = barraMem.getBoundingClientRect(); poner(1 + Math.round((e.clientX - r.left) / r.width * 30) / 2); };
     barraMem.addEventListener('pointerdown', e => { barraMem.setPointerCapture(e.pointerId); desdeX(e); });
@@ -1865,7 +1905,7 @@ const HOJAS = {
     const fileJ = h('input', { type: 'file', hidden: true });
     fileJ.addEventListener('change', () => { if (fileJ.files[0]) { c.java = 'Personalizado: ' + fileJ.files[0].name; pintarAjustes(); } });
     return [
-      ajuste('Memoria máxima', 'De 1 a 16 GB', h('div', { class: 'memoria' }, barraMem, valor)),
+      ajuste('Memoria máxima', rec ? `Recomendada: ${rec.toLocaleString('es-ES')} GB · De 1 a 16 GB` : 'De 1 a 16 GB', h('div', { class: 'memoria' }, barraMem, valor)),
       ajuste('Versión de Java', null, desplegable(c.java, [`Java ${javaDe(j)} (recomendado)`, 'Buscar…'], 'Versión de Java', o => { if (o === 'Buscar…') { if (REAL) nativo({ t: 'elegirJava', id: vid }); else if (MANDO.modo === 'mando') MANDO.elegirJava(fileJ); else fileJ.click(); } else { c.java = o; SON.ok(); if (REAL) nativo({ t: 'javaAuto', id: vid }); pintarAjustes(); } }), fileJ),
       ajuste('Instalar Java automáticamente', 'Descarga la versión que pida el modpack', interruptor(c.auto, 'Instalar Java automáticamente', v => { c.auto = v; if (REAL) nativo({ t: 'autojava', v }); })),
       h('div', { class: 'ajuste alto' }, h('span', { class: 'rot' }, 'Argumentos'), esc(h('div', { class: 'area foco' }, args))),
@@ -2530,7 +2570,7 @@ const canceladas = new Map();
 function estadoPausa(d) {
   const p = d.estado === 'pausa', v = vistaDesc;
   if (v && v.d === d) {
-    v.pausaB.textContent = p ? 'Reanudar' : 'Pausar';
+    v.pausaB.querySelector('.txt').textContent = p ? 'Reanudar' : 'Pausar';
     v.estadoT.textContent = p ? 'En pausa' : d.tipo === 'actualizar' ? 'Actualizando' : 'Instalando';
     esperaCursor(!p);
   }
@@ -2545,16 +2585,17 @@ function pausarDescarga(d) {
 }
 function reanudarDescarga(d) {
   if (d.estado !== 'pausa') return;
-  if (otraActiva(d)) { avisar('Espera a que termine la otra descarga o páusala'); return; }
+  if (otraActiva(d)) { SON.error(); avisar('Espera a que termine la otra descarga o páusala'); return; }
   d.estado = 'activa'; SON.ok();
   if (d.real) { canceladas.delete(d.vid); nativo({ t: 'reanudar', host: d.id, id: d.vid }); } else d.t = setTimeout(() => tic(d), 120);
   estadoPausa(d); refrescarEstados();
 }
 function cancelarDescarga(d) {
   if (d.real) {
-    if (d.estado === 'pausa' && otraActiva(d)) { avisar('Pausa o cancela primero la otra descarga'); return; }
+    if (d.estado === 'pausa' && otraActiva(d)) { SON.error(); avisar('Pausa o cancela primero la otra descarga'); return; }
     canceladas.set(d.vid, d); nativo({ t: 'cancelar', id: d.vid });
   }
+  SON.cerrar();
   clearTimeout(d.t); const i = DESCS.indexOf(d); if (i >= 0) DESCS.splice(i, 1); d.estado = 'cancelada';
   if (vistaDesc && vistaDesc.d === d) cerrarVista(false);
   siguiente(); refrescarEstados();
@@ -2611,7 +2652,7 @@ function abrirVistaDesc(d, desde) {
   const lbl = h('div', { class: 'lbl' }, 'Segundo plano · Esc');
   Object.assign(lbl.style, { left: (W - 200) / 2 + 'px', width: '200px', top: (bj.y + lado + 6) + 'px' });
   const cancelarT = boton({ class: 'cancelar-d', onclick: e => { if (!guardia(e)) cancelarDescarga(d); } }, 'Cancelar');
-  const pausaB = boton({ class: 'pausa-d', onclick: e => { if (!guardia(e)) (d.estado === 'pausa' ? reanudarDescarga : pausarDescarga)(d); } }, 'Pausar');
+  const pausaB = boton({ class: 'pausa-d', onclick: e => { if (!guardia(e)) (d.estado === 'pausa' ? reanudarDescarga : pausarDescarga)(d); } }, h('span', { class: 'txt' }, 'Pausar'));
   const controles = h('div', { class: 'desc-izq' }, pausaB, cancelarT);
   const { trazo, el: borde } = bordeSvg(d.tipo === 'actualizar' ? 'verde' : 'blanco');
   capa.replaceChildren(velo, centro, avance, segundo, lbl, controles, borde);

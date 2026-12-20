@@ -508,3 +508,14 @@ html:has(body.real),body.real,body.real.saliendo{background:transparent}
 body.real #mundo{inset:0}
 body.real #sim{display:none}
 body.real.cerrada #escenario,body.real.cerrada #entrada{visibility:hidden}
+
+/* cuentas: fila + Quitar, hermanos (sin botones anidados) */
+.cuenta-linea{display:flex;gap:8px;align-items:stretch}
+.cuenta-linea .fila-v{flex:1;min-width:0}
+.cuenta-linea .quitar-cuenta{flex:none}
+/* memoria recomendada: una raya bajo su cuadro (el recorte XS del cuadro la escondería) */
+.segmentos i.rec{position:relative;clip-path:none}
+.segmentos i.rec::after{content:'';position:absolute;left:0;right:0;top:calc(100% + var(--p));height:var(--p);background:var(--blanco)}
+/* recarga de modpacks: marco quieto en los bordes; no tapa clics ni roba foco */
+#recarga{position:absolute;inset:0;z-index:2147483646;pointer-events:none;box-shadow:inset 0 0 0 4px var(--txt2);opacity:.6}
+#recarga-txt{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}

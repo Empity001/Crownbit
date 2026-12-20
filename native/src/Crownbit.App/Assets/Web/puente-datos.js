@@ -3,9 +3,10 @@ if (window.__cb) {
   const c = window.__cb;
   const pals = Object.keys(PALETAS);
   NOTAS.splice(0); /* las notas de versión llegan de GitHub (cbNotas): nada escrito a mano */
-  JUEGOS.splice(0, JUEGOS.length, ...c.juegos.map((j, i) => ({
+  window.aJuego = (j, i) => ({
     id: j.id, nombre: j.nombre, real: null, icono: j.icono, banner: j.banner, fondo: j.fondo, pal: pals[i % pals.length], emb: null, desc: j.desc || '', versiones: j.versiones /* mb, ruta y capturas vienen de la app */
-  })));
+  });
+  JUEGOS.splice(0, JUEGOS.length, ...c.juegos.map(window.aJuego));
   try {
     const g = JSON.parse(localStorage.getItem('empi.pixel.v1')) || { favs: [], recientes: [] };
     /* la fila es del jugador: nada se agrega solo. Una vez: la versión anterior metía todos los modpacks, así que se quedan los que tiene instalados. */

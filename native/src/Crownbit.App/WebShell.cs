@@ -133,12 +133,44 @@ internal sealed class WebShell : Window
         Closed += (_, _) => cada.Stop();
         EnviarAjustes();
         _ = L.RefreshStatusAsync();
+        var vivo = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };   // live modpacks
+        vivo.Tick += (_, _) => _ = SondearAsync();
+        vivo.Start();
+        Closed += (_, _) => vivo.Stop();
+        _ = SondearAsync();   // the first look only sets what later ones are compared with
         var reloj = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
         reloj.Tick += (_, _) => _ = Intentar(() => L.RefreshNoticesAsync());
         reloj.Start();
         Closed += (_, _) => reloj.Stop();
         await L.RefreshNoticesAsync();
         if (await L.CheckUpdateAsync() && L.Update?.Current?.EndsWith("native-dev") != true) OfrecerActualizacion(pedida: false);   // a test build would install the published one over the real app
+    }
+
+    private bool _sondeando;
+
+    /// <summary>Every 30 s: did the published modpacks change? Only then they are read again, with a frame around the window. Never bothers the player.</summary>
+    private async Task SondearAsync()
+    {
+        if (_sondeando || _cerrar || !L.Connected) return;
+        _sondeando = true;
+        try
+        {
+            var r = await L.PollDistroAsync();
+            if (!r.Cambio) return;
+            Js("cbRecarga", true);
+            var visible = Task.Delay(1500);   // long enough to be seen
+            try
+            {
+                await L.ReloadDistroAsync();
+                await L.RefreshNoticesAsync();
+                var juegos = await JuegosAsync();
+                Js("cbJuegos", new { juegos, novedades = await NovedadesAsync(), nuevos = r.Nuevos ?? [], quitados = r.Quitados ?? [], cambiados = r.Cambiados ?? [] });
+                await AvisosAsync();   // after cbJuegos: a modpack that is new gets its maintenance too
+            }
+            finally { await visible; Js("cbRecarga", false); }
+        }
+        catch (Exception ex) { App.Log("modpacks en vivo", ex); }
+        finally { _sondeando = false; }
     }
 
     /// <summary>Maintenance (global and per modpack) and the minimum version, as the engine reads them from avisos.json.</summary>
@@ -381,8 +413,51 @@ internal sealed class WebShell : Window
     private static object Cuentas() => new
     {
         cuenta = L.Account?.DisplayName,
-        cuentas = (L.Config?.Accounts.Accounts ?? []).Select(c => new { id = c.Uuid, nombre = c.DisplayName, sinConexion = c.Type == "offline" }),
+        cuentas = (L.Config?.Accounts.Accounts ?? []).Select(c => new { id = c.Uuid, nombre = c.DisplayName, sinConexion = c.Type == "offline", piel = c.Skin?.Id, frente = Frente(c.Skin?.Front) }),
     };
+
+    /// <summary>The offline skin's preview as a data URI; only a file of the launcher's own skins folder is ever read.</summary>
+    private static string? Frente(string? archivo)
+    {
+        if (archivo is null || L.Config is not { } c) return null;
+        try
+        {
+            var dentro = Path.GetFullPath(Path.Combine(c.LauncherDirectory, "skins")) + Path.DirectorySeparatorChar;
+            var ruta = Path.GetFullPath(archivo);
+            return ruta.StartsWith(dentro, StringComparison.OrdinalIgnoreCase) ? "data:image/png;base64," + Convert.ToBase64String(File.ReadAllBytes(ruta)) : null;
+        }
+        catch (Exception ex) { App.Log("skin", ex); return null; }
+    }
+
+    /// <summary>The offline player's skin, from what was typed or pasted. The answer (or why not) goes to the accounts sheet.</summary>
+    private async Task PonerPielAsync(string texto)
+    {
+        try
+        {
+            var leida = await L.ParseSkinAsync(texto);
+            if (!leida.Valid) { Js("cbPiel", new { ok = false, error = leida.Reason }); return; }
+            var vista = await L.FetchSkinAsync(texto);
+            var error = await L.ApplySkinAsync(vista.Id);
+            Js("cbPiel", new { ok = error == null, id = vista.Id, error });
+        }
+        catch (Exception ex) { App.Log("piel", ex); Js("cbPiel", new { ok = false, error = ex.Message }); }
+    }
+
+    private readonly HashSet<string> _midiendo = [];
+
+    /// <summary>The disk numbers of one modpack, in MB. One measure at a time each: counting a big folder takes a while.</summary>
+    private async Task EnviarDiscoAsync(string id)
+    {
+        if (!_midiendo.Add(id)) return;
+        try
+        {
+            var d = await L.PackSizeAsync(id);
+            static long Mb(long bytes) => (long)Math.Ceiling(bytes / 1048576.0);
+            Js("cbDisco", new { id, usado = Mb(d.UsedBytes), necesario = Mb(d.NeededBytes), libre = d.FreeBytes / 1048576 });
+        }
+        catch (Exception ex) { App.Log("disco " + id, ex); }   // a modpack that just left the index: nothing to say
+        finally { _midiendo.Remove(id); }
+    }
 
     private async Task AtenderAsync(JsonElement m)
     {
@@ -444,9 +519,23 @@ internal sealed class WebShell : Window
                 if (await L.UseOfflineAsync(S("nombre")) is { } motivo) { Avisar(motivo); break; }
                 if (S("piel") is { Length: > 0 } piel)
                 {
-                    var vista = await L.FetchSkinAsync(piel);
-                    if (await L.ApplySkinAsync(vista.Id) is { } error) Avisar(error);
+                    await PonerPielAsync(piel);   // the account is already in use: a bad skin only says why
                 }
+                Js("cbCuentas", Cuentas());
+                break;
+            }
+            case "piel": await PonerPielAsync(S("texto")); break;
+            case "pielQuitar":
+                await L.ClearSkinAsync();
+                Js("cbPiel", new { ok = true });
+                break;
+            case "disco": await EnviarDiscoAsync(S("id")); break;
+            case "quitarCuenta":
+            {
+                if (L.Game.Running || L.Game.Busy) { Avisar("Cierra Minecraft antes de quitar una cuenta."); break; }
+                var id = S("id");
+                if (L.Config?.Accounts.Accounts.Any(c => c.Uuid == id) != true) break;
+                if (await L.RemoveAccountAsync(id)) Avisar("Cuenta quitada.");
                 Js("cbCuentas", Cuentas());
                 break;
             }
@@ -577,7 +666,7 @@ internal sealed class WebShell : Window
     private async Task EnviarJavaAsync(string id)
     {
         var j = await L.Client.CallAsync<JavaSettings>("settings.java", new { serverId = id });
-        Js("cbJava", new { id, max = j.MaxRAMGb, args = string.Join(' ', j.JvmOptions), auto = L.Prefs?.AutoJava ?? true, major = j.SuggestedMajor, ruta = j.JavaExecutable });
+        Js("cbJava", new { id, max = j.MaxRAMGb, args = string.Join(' ', j.JvmOptions), auto = L.Prefs?.AutoJava ?? true, major = j.SuggestedMajor, ruta = j.JavaExecutable, rec = j.RecommendedRAMGb });
     }
 
     /// <summary>The real numbers of the detail panel. Each one on its own: what cannot be read stays empty, never made up.</summary>
@@ -589,7 +678,6 @@ internal sealed class WebShell : Window
             catch (Exception ex) { App.Log("ficha " + metodo, ex); return null; }
         }
         var jugado = await Pedir<PlaytimeResult>("stats.playtime", new { serverId = id, days = 366 });
-        var disco = await Pedir<UninstallPreview>("pack.uninstall.preview", new { id });
         var lista = await Pedir<ModsList>("mods.list", new { serverId = id });
         var memoria = await Pedir<JavaSettings>("settings.java", new { serverId = id });
         var java = await Pedir<JavaCheck>("java.check", new { serverId = id });
@@ -600,9 +688,9 @@ internal sealed class WebShell : Window
             id,
             ultima = jugado?.Days.LastOrDefault(d => d.Seconds > 0)?.Date,
             segundos = jugado?.TotalSeconds,
-            disco = disco == null ? (long?)null : disco.GameBytes + disco.SavesBytes + disco.ScreenshotsBytes,
             mods = opcionales == null ? null : new { total = opcionales.Count, activos = opcionales.Count(m => m.Enabled) },
             memoria = memoria?.MaxRAMGb,
+            recomendada = memoria?.RecommendedRAMGb,
             mc = L.Distro?.Servers.FirstOrDefault(s => s.Id == id)?.MinecraftVersion,
             java = java == null ? null : new { major = java.Required.Major, ok = java.Current?.Ok == true || java.Found != null, auto = java.AutoInstall },
         });
@@ -636,17 +724,25 @@ internal sealed class WebShell : Window
     private static async Task<string?> ImagenAsync(string? icono)
     {
         if (!Uri.TryCreate(icono, UriKind.Absolute, out var url)) return null;
+        // the same address can hold another picture after a change: go past any cache, and keep the last one if it cannot be read
+        if (!url.IsFile) url = new Uri(ConVersion(url.AbsoluteUri, DateTime.UtcNow.Ticks.ToString())!);
         try
         {
             using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(8), MaxResponseContentBufferSize = 4 << 20 };
             var b = url.IsFile ? await File.ReadAllBytesAsync(url.LocalPath) : await http.GetByteArrayAsync(url);
             var tipo = b is [0x89, 0x50, ..] ? "png" : b is [0xFF, 0xD8, ..] ? "jpeg" : b is [0x47, 0x49, ..] ? "gif" : "webp";
-            return $"data:image/{tipo};base64,{Convert.ToBase64String(b)}";
+            return _iconos[icono!] = $"data:image/{tipo};base64,{Convert.ToBase64String(b)}";
         }
-        catch (Exception ex) { App.Log("icono " + url, ex); return null; }
+        catch (Exception ex) { App.Log("icono " + url, ex); return _iconos.GetValueOrDefault(icono!); }
     }
 
-    private static async Task<object> DatosAsync()
+    private static readonly Dictionary<string, string> _iconos = [];
+
+    /// <summary>A picture that keeps its name keeps its address: its hash in the query makes the page load the new one.</summary>
+    private static string? ConVersion(string? url, string? v) =>
+        url is null || v is null || !url.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? url : url + (url.Contains('?') ? "&v=" : "?v=") + Uri.EscapeDataString(v);
+
+    private static async Task<List<object>> JuegosAsync()
     {
         var todos = L.Distro?.Servers ?? [];
         var juegos = new List<object>();
@@ -667,16 +763,28 @@ internal sealed class WebShell : Window
                     act = st is { Installed: true, NeedsUpdate: true } ? new { v = "v" + st.RemoteVersion, forzar = false, mb = 0 } : null,
                 });
             }
-            juegos.Add(new { id = p.Id, nombre = p.Name, desc = p.Description, icono = await ImagenAsync(p.Icon), banner = p.Visuals?.Banner?.Url, fondo = p.Visuals?.Background?.Url, versiones });
+            juegos.Add(new { id = p.Id, nombre = p.Name, desc = p.Description, icono = await ImagenAsync(p.Icon), banner = ConVersion(p.Visuals?.Banner?.Url, p.Visuals?.Banner?.Md5), fondo = ConVersion(p.Visuals?.Background?.Url, p.Visuals?.Background?.Md5), versiones });
         }
+        return juegos;
+    }
+
+    private static async Task<List<object>> NovedadesAsync()
+    {
+        var todos = L.Distro?.Servers ?? [];
         try { await Datos.LeerAsync(); } catch (Exception ex) { App.Log("novedades", ex); }
-        var novedades = Datos.Novedades.SelectMany(n => todos.Where(s => s.ProfileOf == null && (n.Targets.Contains("*") || n.Targets.Contains(s.Id))).Select(s => new
+        return Datos.Novedades.SelectMany(n => todos.Where(s => s.ProfileOf == null && (n.Targets.Contains("*") || n.Targets.Contains(s.Id))).Select(s => new
         {
             j = s.Id, etq = n.Version ?? s.Name, f = (n.Date ?? n.PublishedAt ?? "").Split('T')[0], h = n.Time, t = n.Title, x = n.Body ?? "",
             nivel = n.Severity == "critical" ? "critica" : n.Severity == "important" ? "importante" : "normal",
-        }));
+        })).ToList<object>();
+    }
+
+    private static async Task<object> DatosAsync()
+    {
+        var juegos = await JuegosAsync();
+        var novedades = await NovedadesAsync();
         var c = JsonSerializer.SerializeToElement(Cuentas());
         var carpetas = L.Config is { } dirs ? new { instancias = dirs.InstanceDirectory, datos = dirs.LauncherDirectory } : null;
-        return new { version = EngineLocator.InstalledVersion(), alCerrar = Services.NativeSettings.AlCerrar, carpetas, juegos, novedades = novedades.ToList(), cuenta = c.GetProperty("cuenta"), cuentas = c.GetProperty("cuentas") };
+        return new { version = EngineLocator.InstalledVersion(), alCerrar = Services.NativeSettings.AlCerrar, carpetas, juegos, novedades, cuenta = c.GetProperty("cuenta"), cuentas = c.GetProperty("cuentas") };
     }
 }
