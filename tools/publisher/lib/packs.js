@@ -27,6 +27,25 @@ function writeHuellas(repoRoot, distributionText) {
     return true
 }
 
+/**
+ * A modpack's icon is only a URL in the index: a new image under the same address would leave its MID (and the launcher's cached
+ * picture) as they were. Its content goes into the address (?v=<md5>), so a new image is a new URL. Returns how many were stamped.
+ */
+function stampIcons(distribution, repoRoot, base) {
+    let stamped = 0
+    for (const server of distribution.servers || []) {
+        if (typeof server.icon !== 'string' || !server.icon) continue
+        const clean = server.icon.replace(/[?#].*$/, '')
+        const rel = base && clean.startsWith(base) ? clean.slice(base.length) : (clean.match(/\/(servers\/.+)$/) || [])[1]
+        if (!rel) continue
+        let data
+        try { data = fs.readFileSync(path.join(repoRoot, ...decodeURIComponent(rel).split('/'))) } catch { continue }
+        server.icon = `${clean}?v=${crypto.createHash('md5').update(data).digest('hex').slice(0, 12)}`
+        stamped++
+    }
+    return stamped
+}
+
 async function ensureRepoReady(config, log) {
     const repoRoot = config.empiPacksRepoPath
     if (!fs.existsSync(repoRoot) || !(await git.isRepo(repoRoot))) {
@@ -147,6 +166,7 @@ async function compile(config, options, log, step) {
     // profiles: modpacks that list others as their profiles, and the ones that are somebody's profile, say so in the index
     for (const line of profiles.applyLinks(distribution, (id) => { try { return nebula.readServerMeta(config, id) } catch { return null } }).lines) log(line)
     const rewritten = largeAssets.rewriteDistributionUrls(distribution, urlMap, nebula.baseUrl(config))
+    stampIcons(distribution, repoRoot, nebula.baseUrl(config))
     fs.writeFileSync(path.join(repoRoot, 'distribution.json'), JSON.stringify(distribution, null, 2) + '\n', 'utf8')
     writeHuellas(repoRoot)   // after the index: it describes it
     if (planned.length > 0) {
@@ -213,4 +233,4 @@ function status(config) {
     return { compiled, stale }
 }
 
-module.exports = { compile, send, status, writeHuellas }
+module.exports = { compile, send, status, writeHuellas, stampIcons }

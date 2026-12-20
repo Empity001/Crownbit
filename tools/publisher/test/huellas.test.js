@@ -46,6 +46,25 @@ test('a change of name, maintenance or banner changes only that modpack and the 
     assert.notStrictEqual(huellas(dist(server('A'), server('B')), avisos({ notices: [{ id: 'n' }] })).id, base.id, 'a notice counts')
 })
 
+test('a new icon image under the same address changes the icon URL, and so the MID', () => {
+    const repo = fs.mkdtempSync(path.join(home, 'icon-'))
+    fs.mkdirSync(path.join(repo, 'servers', 'A-1.0.0'), { recursive: true })
+    const icon = path.join(repo, 'servers', 'A-1.0.0', 'icon.png')
+    const stamp = (bytes) => {
+        fs.writeFileSync(icon, bytes)
+        const d = dist(server('A', { icon: 'https://x.github.io/packs/servers/A-1.0.0/icon.png?v=old' }), server('B', { icon: 'https://elsewhere/i.png' }))
+        assert.strictEqual(packs.stampIcons(d, repo, 'https://x.github.io/packs/'), 1)
+        return d
+    }
+    const one = stamp('uno')
+    const two = stamp('dos')
+    assert.match(one.servers[0].icon, /^https:\/\/x\.github\.io\/packs\/servers\/A-1\.0\.0\/icon\.png\?v=[0-9a-f]{12}$/)
+    assert.strictEqual(one.servers[1].icon, 'https://elsewhere/i.png')
+    assert.notStrictEqual(huellas(one, null).packs.A, huellas(two, null).packs.A)
+    assert.strictEqual(huellas(one, null).packs.B, huellas(two, null).packs.B)
+    assert.deepStrictEqual(stamp('uno'), one, 'same image, same address')
+})
+
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
 const remote = path.join(home, 'remote.git')
 const clone = path.join(home, 'Crownpacks')

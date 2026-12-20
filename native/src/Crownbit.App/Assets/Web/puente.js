@@ -58,7 +58,8 @@ if (window.__cb) {
     const d = disco[v.id], t = v.instalada ? 'Ocupando' : 'Espacio necesario';
     if (!d) return [t, '…'];
     if (v.instalada) return [t, fmtMB(d.usado)];
-    return [t, h('span', d.libre < d.necesario ? { style: 'color:var(--error)' } : {}, `Aprox. ${fmtMB(d.necesario)} (tienes ${fmtMB(d.libre)} libres)`)];
+    /* corto: la columna de la ficha corta lo que pase de ~30 letras */
+    return [t, h('span', d.libre < d.necesario ? { style: 'color:var(--error)' } : {}, `${fmtMB(d.necesario)} (${fmtMB(d.libre)} libres)`)];
   };
   /* solo cambia ese dato: repintar la ficha cada pocos segundos quitaría el foco */
   window.cbDisco = d => {

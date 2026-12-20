@@ -74,7 +74,7 @@ internal static class Migracion
                 var nativoNuevo = Path.Combine(Local, "Crownbit");
 
                 var renombradoAhora = Renombrar(juegoViejo, juegoNuevo, nota);
-                if (!renombradoAhora) Intentar(() => Retirar(juegoViejo, juegoNuevo, DelJuego, nota), juegoViejo, nota);
+                if (!renombradoAhora) Intentar(() => Retirar(juegoViejo, juegoNuevo, DelJuego(juegoViejo), nota), juegoViejo, nota);
                 Intentar(() => Copiar(datosViejo, datosNuevo, (rel, carpeta) => carpeta && !rel.Contains('\\') && (Caches.Contains(rel) || rel.Equals("updates", StringComparison.OrdinalIgnoreCase)), nota), datosViejo, nota);
                 Intentar(() => Copiar(nativoViejo, nativoNuevo, (rel, carpeta) => carpeta && rel.StartsWith(@"web\", StringComparison.OrdinalIgnoreCase) && Caches.Contains(Path.GetFileName(rel)), nota), nativoViejo, nota);
 
@@ -238,9 +238,38 @@ internal static class Migracion
     private static string Primera(string rel) => rel.Split('\\')[0];
     private static bool Pasa(string rel, params string[] carpetas) => rel.Split('\\').SkipLast(1).Any(p => carpetas.Contains(p, StringComparer.OrdinalIgnoreCase));
 
+    // The launcher's notes in a modpack folder (app/assets/js/modsync.js): the mods it copied there and what it handed over.
+    private const string Gestionados = ".empi-managed-mods.json";
+
+    /// <summary>
+    /// A mod the old launcher copied into a modpack's mods folder (its list says so) is the pack's, not the player's: carried next to
+    /// the newer copy under another name it would load twice and break the game. It goes with the old folder, with its list.
+    /// </summary>
+    private static Func<string, bool> CopiadosPorElLauncher(string vieja)
+    {
+        var listas = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> De(string pack)
+        {
+            if (listas.TryGetValue(pack, out var l)) return l;
+            l = new(StringComparer.OrdinalIgnoreCase);
+            try { foreach (var n in JsonSerializer.Deserialize<string[]>(File.ReadAllText(Path.Combine(vieja, "instances", pack, Gestionados))) ?? []) l.Add(n); }
+            catch (Exception) { /* no list: everything in there is the player's */ }
+            return listas[pack] = l;
+        }
+        return rel =>
+        {
+            var p = rel.Split('\\');
+            if (p.Length < 3 || !p[0].Equals("instances", StringComparison.OrdinalIgnoreCase)) return false;
+            if (p.Length == 3) return p[2].Equals(Gestionados, StringComparison.OrdinalIgnoreCase) || p[2].Equals(".empi-provisioned.json", StringComparison.OrdinalIgnoreCase);
+            return p.Length == 4 && p[2].Equals("mods", StringComparison.OrdinalIgnoreCase) && De(p[1]).Contains(p[3]);
+        };
+    }
+
     // Game files: libraries, versions, assets and Java are downloaded again. In doubt, a file is the player's.
-    private static readonly Reglas DelJuego = new(
-        rel => Primera(rel).ToLowerInvariant() is "common" or "runtime" or ".empi-cache" or ".crownbit-cache",
+    private static Reglas DelJuego(string vieja) => DelJuego(CopiadosPorElLauncher(vieja));
+
+    private static Reglas DelJuego(Func<string, bool> copiados) => new(
+        rel => Primera(rel).ToLowerInvariant() is "common" or "runtime" or ".empi-cache" or ".crownbit-cache" || copiados(rel),
         rel => !rel.Split('\\').SkipLast(1).Any(p => p != "instances" && DelJugador.Contains(p))
             && (Pasa(rel, "config", "defaultconfigs", "logs", "crash-reports") || rel.EndsWith(".log", StringComparison.OrdinalIgnoreCase)
                 || Path.GetFileName(rel).StartsWith("options", StringComparison.OrdinalIgnoreCase)));
@@ -391,8 +420,10 @@ internal static class Migracion
         var programa = Path.Combine(Local, "Programs", Viejo);
         Intentar(() => QuitarPrograma(programa, nota), programa, nota);
 
-        foreach (var cache in new[] { Path.Combine(Local, "empilauncher-updater"), Path.Combine(Local, "Crownbit", "updates"), Path.Combine(Roaming, "Crownbit", "updates") })
-            Intentar(() => { if (Directory.Exists(cache)) Borrar(cache); }, cache, nota);
+        // Crownbit's own "updates" is not touched here: right after an update its installer may still be running from there, and the
+        // engine removes it a minute after start-up (engine/src/handlers/update.js)
+        var cache = Path.Combine(Local, "empilauncher-updater");
+        Intentar(() => { if (Directory.Exists(cache)) Borrar(cache); }, cache, nota);
 
         // shortcuts and registry are the machine's own, with no stand-in: a test run never looks at them
         if (RaicesDePrueba) return;
