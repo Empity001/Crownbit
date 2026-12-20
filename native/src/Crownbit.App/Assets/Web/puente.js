@@ -20,14 +20,15 @@ if (window.__cb) {
   };
 
   /* Jugar / Instalar / Actualizar: lo hace el motor */
-  lanzar = id => {
+  const lanzarProto = lanzar; /* la pantalla de carga del prototipo */
+  lanzar = (id, opciones) => {
     const j = juego(id), bajando = descDe(j, version(j));
     if (bajando) { if (bajando.estado === 'pausa') reanudarDescarga(bajando); abrirVistaDesc(bajando, rectJugar()); return; }
     if (!version(j).instalada) { iniciarDescarga(j); return; }
-    if (!estado.cuenta) { SON.error(); avisar('Añade una cuenta en Ajustes para jugar'); return; }
-    SON.ok(); avisar(`Preparando ${j.nombre}…`); canceladas.delete(version(j).id);
-    enviar({ t: 'jugar', host: j.id, id: version(j).id });
+    canceladas.delete(version(j).id);
+    lanzarProto(id, opciones);
   };
+  window.cbNoArranco = () => { if (carga && carga.motor && !carga.listo) cancelarCarga(false); };
   /* instalar solo descarga; actualizar usa lo que toque. Ninguno abre el juego. */
   iniciarDescarga = (j, v = version(j)) => {
     if (fueraWL(j)) { avisar(motivoWL(j)); return; }
@@ -49,6 +50,13 @@ if (window.__cb) {
   const quitarDesc = d => { DESCS.splice(DESCS.indexOf(d), 1); if (vistaDesc && vistaDesc.d === d) { esperaCursor(false); cerrarVista(false); } };
   window.cbJuego = g => {
     const [j, v] = buscarVersion(g.id); if (!j) return;
+    if (carga && carga.motor && !carga.listo) { /* Jugar en marcha */
+      if (carga.vid !== v.id) return;
+      if (g.corriendo) { carga.fin(); return; }
+      if (g.busy && g.fase === 'launching') { carga.visto = true; carga.poner(g.pct / 100, g.texto); return; }
+      if (g.busy && g.fase !== 'stopping') { esperaCursor(false); quitarCarga(); volverUI(); } /* antes hay que actualizar o reparar */
+      else { if (!g.busy && carga.visto) cancelarCarga(false); return; }
+    }
     if (g.corriendo) {
       if (carga) return;
       DESCS.filter(d => d.real).forEach(quitarDesc); quitarVistaYa();

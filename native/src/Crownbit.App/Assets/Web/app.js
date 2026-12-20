@@ -697,7 +697,12 @@ function ponerSonido(si) {
     if (dentro) panelEl.querySelector('.hoja .interruptor').focus({ preventScroll: true });
   }
 }
-window.cbVolver = () => { if (!document.body.classList.contains('cerrada')) return; document.body.classList.remove('cerrada'); entrada(); reanudarDescargas(); };
+window.cbVolver = m => {
+  if (m && m.rapido) { /* se cerró Minecraft: la misma entrada de siempre, pero corta */
+    if (carga && carga.real) { quitarCarga(); UI.forEach(s => { $(s).getAnimations().forEach(a => a.cancel()); $(s).inert = false; }); colocarFila(true); }
+    document.body.classList.remove('cerrada'); terminarEntrada(); entrada(true); reanudarDescargas(); return;
+  }
+  if (!document.body.classList.contains('cerrada')) return; document.body.classList.remove('cerrada'); entrada(); reanudarDescargas(); };
 /* salida: las tarjetas suben y la pantalla se cierra en una línea rosa (<1 s, se salta con un clic) */
 let salida = null;
 function salir() {
@@ -2045,7 +2050,7 @@ function lanzar(id, { deshacerDetalle, sinCrecer, desde } = {}) {
   cancelarPendiente(); cerrarMenu();
   const j = juego(id), v = version(j);
   if (deshacerDetalle) quitarDetalle();
-  if (!javaHay(j)) { pedirJava(j); return; }
+  if (!REAL && !javaHay(j)) { pedirJava(j); return; } /* en la app, el Java lo revisa el motor */
   const g = geo(), r = (sinCrecer && desde) || rectLanzamiento(id), capa = $('#carga');
   SON.lanzar();
   const url = fondoDe(j);
@@ -2078,6 +2083,16 @@ function lanzar(id, { deshacerDetalle, sinCrecer, desde } = {}) {
   cancelar.focus({ preventScroll: true });
   const c = carga = { id, r, velo, capa, t: null, listo: false };
   esperaCursor(true);
+  if (REAL) { /* la misma pantalla, movida por el motor (cbJuego): no llega a 100 hasta que Minecraft corre */
+    let hecho = 0;
+    Object.assign(c, {
+      motor: true, real: true, vid: v.id, visto: false,
+      poner: (p, texto) => { hecho = Math.max(hecho, Math.min(.9, p || 0)); trazo.style.strokeDashoffset = 1000 * (1 - hecho); pct.textContent = Math.floor(hecho * 100) + ' %'; paso.textContent = texto || 'Comprobando archivos'; },
+      fin: () => { trazo.style.strokeDashoffset = 0; pct.textContent = '100 %'; paso.textContent = 'Minecraft abierto'; completar(nombre, detalle, marca); }
+    });
+    nativo({ t: 'jugar', host: id, id: v.id });
+    return;
+  }
   /* el juego «abre» tras un tiempo variable: hasta entonces la barra se acerca a 90 % sin pasarlo */
   const meta = 4000 + Math.random() * 7000, inicio = performance.now() + (sinCrecer ? 0 : 520);
   const poner = p => { trazo.style.strokeDashoffset = 1000 * (1 - p); pct.textContent = Math.floor(p * 100) + ' %'; };
@@ -2136,8 +2151,9 @@ function cerrarJuego() {
   quitarCarga(); volverUI(); colocarFila(true);
   barra.jugar.focus({ preventScroll: true, focusVisible: false });
 }
-function cancelarCarga() {
+function cancelarCarga(avisarMotor = true) {
   if (!carga || carga.listo) return;
+  if (carga.motor && avisarMotor) nativo({ t: 'parar' });
   clearTimeout(carga.t); carga.listo = true; SON.cerrar(); esperaCursor(false);
   const { velo, capa, r } = carga;
   [...capa.children].forEach(x => { if (x !== velo) anim(x, [{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: 'forwards', easing: E.sale }); });
@@ -3167,7 +3183,7 @@ function esperaCursor(on) {
 let animEntrada = [];
 function terminarEntrada() { animEntrada.splice(0).forEach(a => a.finish()); if (salida) salida(); }
 /* apertura: con todo ya cargado, una línea rosa recorre el borde sobre negro y, al cerrar la vuelta, el negro se deshace en cuadros */
-function entrada() {
+function entrada(rapida) {
   const s = $('#entrada'), p = s.firstChild, m = P / 2;
   arranque();
   p.setAttribute('d', `M${W / 2},${H - m}L${m},${H - m}L${m},${m}L${W - m},${m}L${W - m},${H - m}L${W / 2 - m},${H - m}`);
@@ -3178,7 +3194,7 @@ function entrada() {
   const celdas = [];
   for (let y = 0; y < filas; y++) for (let x = 0; x < cols; x++) celdas.push({ x, y, d: Math.random() * .7 + .3 * (x / cols + y / filas) / 2 });
   const NEGRO = getComputedStyle(document.documentElement).getPropertyValue('--negro').trim() || '#141116';
-  const LINEA = 620, MOSAICO = 560, CELDA = 170, INICIO = LINEA - 40;
+  const LINEA = rapida ? 240 : 620, MOSAICO = rapida ? 320 : 560, CELDA = rapida ? 120 : 170, INICIO = LINEA - 40;
   const revelar = t => {
     let d = '';
     for (const c of celdas) {

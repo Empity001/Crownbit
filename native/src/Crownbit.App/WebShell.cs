@@ -249,7 +249,7 @@ internal sealed class WebShell : Window
         if (_bandeja == null)
         {
             _bandeja = new TrayIcon();
-            _bandeja.OpenRequested += VolverDeBandeja;
+            _bandeja.OpenRequested += () => VolverDeBandeja();
             _bandeja.StopRequested += () => _ = Intentar(() => L.Client.CallAsync("game.stop"));
             _bandeja.ExitRequested += () => { _cerrar = true; Close(); };
         }
@@ -258,15 +258,24 @@ internal sealed class WebShell : Window
         L.TrimMemory();
     }
 
-    private void VolverDeBandeja()
+    /// <param name="deJuego">Minecraft just closed: the window stays invisible until the page plays its short entrance.</param>
+    private void VolverDeBandeja(bool deJuego = false)
     {
         _ocultoPorJuego = false;
+        if (deJuego) { Opacity = 0; _ = Task.Delay(2500).ContinueWith(_ => Dispatcher.BeginInvoke(Mostrar)); } // never left invisible
         Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Maximized;
-        _ = TraerAlFrenteAsync();
+        if (!deJuego) _ = TraerAlFrenteAsync(); // otherwise Mostrar does it
         _bandeja?.Hide();
-        Js("cbVolver", true);
+        Js("cbVolver", new { rapido = deJuego });
         EnviarJuego();
+    }
+
+    private async Task SiNoArrancoAsync()
+    {
+        try { if ((await L.Client.CallAsync<GameStatus>("game.status")).Phase != "idle") return; }
+        catch (Exception ex) { App.Log("game.status", ex); }
+        Js("cbNoArranco", true);
     }
 
     private async Task Intentar(Func<Task> accion)
@@ -295,7 +304,7 @@ internal sealed class WebShell : Window
             await Task.Delay(1100); // the page shows "Minecraft is open" for a moment, then hides
             if (L.Game.Running && IsVisible) { _ocultoPorJuego = true; ABandeja(); }
         }
-        else if (!_corriendo && _ocultoPorJuego) VolverDeBandeja();
+        else if (!_corriendo && _ocultoPorJuego) VolverDeBandeja(deJuego: true);
         else if (!_corriendo && !IsVisible) _bandeja?.Show("Crownbit", false, true);
     }
 
@@ -416,16 +425,21 @@ internal sealed class WebShell : Window
             }
             case "jugar":
             case "instalar":   // downloads only: the engine never opens the game in this mode
-                // "Jugar" while it runs would stop the game: only the panel's own button does that
-                if (L.Game.Running || L.Game.Busy) { Avisar(L.Game.Running ? "Minecraft ya está abierto." : "Espera a que termine la descarga en marcha, o páusala."); break; }
-                await Elegir();
-                var acceso = L.Access(L.SelectedId);
-                if (Services.Launcher.BlocksPlaying(acceso))
+                try
                 {
-                    Avisar(acceso.Message ?? acceso.State switch { "upcoming" => "Este modpack todavía no se estrena.", "retired" => "Este modpack ya se retiró.", "maintenance" => "Está en mantenimiento.", _ => "Necesitas actualizar Crownbit." });
-                    break;
+                    // "Jugar" while it runs would stop the game: only the panel's own button does that
+                    if (L.Game.Running || L.Game.Busy) { Avisar(L.Game.Running ? "Minecraft ya está abierto." : "Espera a que termine la descarga en marcha, o páusala."); if (S("t") == "jugar") Js("cbNoArranco", true); break; }
+                    await Elegir();
+                    var acceso = L.Access(L.SelectedId);
+                    if (Services.Launcher.BlocksPlaying(acceso))
+                    {
+                        Avisar(acceso.Message ?? acceso.State switch { "upcoming" => "Este modpack todavía no se estrena.", "retired" => "Este modpack ya se retiró.", "maintenance" => "Está en mantenimiento.", _ => "Necesitas actualizar Crownbit." });
+                        break;
+                    }
+                    await L.PrimaryActionAsync(S("t") == "instalar" ? "install" : "auto");
                 }
-                await L.PrimaryActionAsync(S("t") == "instalar" ? "install" : "auto");
+                // the page is showing its loading screen: if nothing started, it has to take it down
+                finally { if (S("t") == "jugar") await SiNoArrancoAsync(); }
                 break;
             case "parar": await L.Client.CallAsync("game.stop"); break;
             case "cancelar":
