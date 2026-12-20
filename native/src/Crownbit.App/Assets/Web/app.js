@@ -760,7 +760,7 @@ function salir() {
     telon.remove(); anims.forEach(a => a.cancel());
     clearTimeout(tEsc); document.body.classList.remove('saliendo');
     document.body.classList.add('cerrada');
-    if (REAL) { nativo({ t: 'cerrar' }); return; } /* si la app se queda en la bandeja, cbVolver la reabre */
+    if (REAL) { nativo({ t: 'cerrar', modo: modoCierre }); return; } /* si la app se queda en la bandeja, cbVolver la reabre */
     const volver = boton({ onclick: () => { document.body.classList.remove('cerrada'); velo.hidden = true; velo.replaceChildren(); entrada(); if (mantActiva(LAUNCHER.mant)) pantallaMantGlobal(); else if (LAUNCHER.obligatoria) launcherObligatorio(); else reanudarDescargas(); } }, 'Volver a abrir');
     velo.replaceChildren(h('div', { class: 'velo' }), h('div', { class: 'centro-carga' }, h('img', { class: 'corona', src: CORONA, alt: '' }), h('h2', {}, 'Crownbit se ha cerrado'), h('p', { class: 'tenue' }, 'Simulación: aquí se cerraría la ventana de Crownbit.'), volver));
     velo.hidden = false;
@@ -1641,6 +1641,7 @@ function alternarDesplegable(btn, abrir) {
   btn._alCerrar = () => conFlecha(btn, false);
   abrir(); conFlecha(btn, true);
 }
+const OPCIONES_CIERRE = { preguntar: 'Preguntar cada vez', bandeja: 'Dejar en segundo plano', cerrar: 'Cerrar por completo' };
 function desplegable(valor, opciones, etiqueta, alElegir) {
   return boton({
     'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': `${etiqueta}: ${valor}`, onclick: e => {
@@ -1820,7 +1821,7 @@ const HOJAS = {
         entradaTexto(c.alto, 'Alto', (v, i) => { c.alto = i.value = v.replace(/\D/g, ''); window.ajusteJuego?.('gameHeight', c.alto); }, 'corto', { inputmode: 'numeric', maxlength: '4' })),
       ajuste('Pantalla completa', null, interruptor(c.completa, 'Pantalla completa', v => { c.completa = v; window.ajusteJuego?.('fullscreen', v); })),
       ajuste('Conectar al servidor', 'Entra directamente al servidor del modpack', interruptor(c.conectar, 'Conectar al servidor', v => { c.conectar = v; window.ajusteJuego?.('autoConnect', v); })),
-      ajuste('Separar el juego de Crownbit', 'El juego sigue abierto aunque cierres Crownbit', interruptor(c.separar, 'Separar el juego de Crownbit', v => { c.separar = v; window.ajusteJuego?.('launchDetached', v); })),
+      ajuste('Separar el juego de Crownbit', REAL ? 'Minecraft corre aparte de Crownbit. «Cerrar por completo» también lo cierra.' : 'El juego sigue abierto aunque cierres Crownbit', interruptor(c.separar, 'Separar el juego de Crownbit', v => { c.separar = v; window.ajusteJuego?.('launchDetached', v); })),
       ...(window.__jugadores?.[j.id] ? [ajuste('Jugadores conectados', 'En el servidor ahora', h('span', { class: 'mono' }, window.__jugadores[j.id]))] : []),
       ajuste('Verificar y reparar', res, prog, ver),
       ajuste('Carpeta de la instancia', h('span', { class: 'des mono' }, rutaInstancia(j)), boton({ onclick: () => abrirCarpeta(rutaInstancia(j)) }, ico('ui/carpeta', 'ico2'), 'Abrir')),
@@ -1933,6 +1934,10 @@ const HOJAS = {
     const carpeta = (rot, r) => ajuste(rot, h('span', { class: 'des mono' }, r), boton({ 'aria-label': 'Abrir ' + rot, onclick: () => abrirCarpeta(r) }, 'Abrir'));
     return [
       ajuste('Versión', res, buscar),
+      ...(REAL ? [ajuste('Al cerrar Crownbit', null, desplegable(OPCIONES_CIERRE[alCerrar || 'preguntar'], Object.values(OPCIONES_CIERRE), 'Al cerrar Crownbit', o => {
+        const k = Object.keys(OPCIONES_CIERRE).find(k => OPCIONES_CIERRE[k] === o);
+        ponerAlCerrar(k === 'preguntar' ? null : k); SON.ok(); pintarAjustes();
+      }))] : []),
       h('div', { class: 'ajuste alto parche' }, h('span', { class: 'rot' }, `Último parche · ${NOTAS[0].v} · ${NOTAS[0].t}`), h('span', { class: 'des' }, NOTAS[0].f),
         h('ul', { class: 'notas' }, NOTAS[0].l.map(x => h('li', {}, x))), h('div', {}, boton({ id: 'b-notas', onclick: notasAnteriores }, 'Ver notas anteriores'))),
       carpeta('Carpeta de juego e instancias', window.__cb?.carpetas?.instancias || '%APPDATA%\\.crownbit\\instances'),
@@ -3036,8 +3041,29 @@ function minimizar(si) {
   (si ? $('#v-volver') : $('#v-puntos')).focus({ preventScroll: true, focusVisible: false });
 }
 /* la X está en todas las pantallas: antes de salir() se retira lo que hubiera encima */
+/* en la app, cerrar pregunta: segundo plano o cerrar del todo (null = preguntar; se cambia en Ajustes > Launcher) */
+let alCerrar = window.__cb?.alCerrar || null, modoCierre = null;
+function ponerAlCerrar(m) { alCerrar = m; nativo({ t: 'pref', k: 'alCerrar', v: m || 'preguntar' }); }
+function preguntarCierre() {
+  let recordar = false;
+  const elegir = m => () => { if (recordar) ponerAlCerrar(m); cerrarDialogo(); cerrarYa(m); };
+  nativo({ t: 'preguntando' }); SON.aviso();
+  dialogoNuevo('¿Cómo cierro Crownbit?',
+    h('p', { class: 'tenue' }, 'En segundo plano sigue abierto junto al reloj y las descargas no se detienen. Si lo cierras por completo, Minecraft se cierra y la descarga queda en pausa.'),
+    casilla(false, 'No volver a preguntar', v => { recordar = v; }, 'Puedes cambiarlo en Ajustes > Launcher.'),
+    h('div', { class: 'dialogo-botones' },
+      boton({ class: 'primario', id: 'b-segundo', onclick: elegir('bandeja') }, 'Dejar en segundo plano'),
+      boton({ id: 'b-cerrar-todo', onclick: elegir('cerrar') }, 'Cerrar por completo'),
+      boton({ onclick: () => cerrarDialogo() }, 'Cancelar')));
+}
 function cerrarApp() {
   if (salida) return;
+  if (REAL && !alCerrar) { preguntarCierre(); return; }
+  cerrarYa(alCerrar);
+}
+function cerrarYa(modo) {
+  if (salida) return;
+  modoCierre = modo;
   cerrarDialogo(); pausarDescargas();
   if (carga) { clearTimeout(carga.t); quitarCarga(); esperaCursor(false); }
   if (vistaDesc) quitarVistaYa();

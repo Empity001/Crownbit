@@ -68,6 +68,7 @@ internal sealed class WebShell : Window
             await core.AddScriptToExecuteOnDocumentCreatedAsync("window.__cb = " + JsonSerializer.Serialize(await DatosAsync()) + ";");
             L.Notice += Avisar;
             L.Failure += f => Avisar($"{f.Title}: {f.Message}");
+            (_ocupado, _corriendo) = (L.Game.Busy, L.Game.Running);   // a Minecraft left open by another session is not "just started"
             L.GameChanged += AlCambiarJuego;
             L.Changed += () => { Js("cbCuentas", Cuentas()); _ = Intentar(CarasAsync); };
             L.JavaNeeded += n => { if (!IsVisible) VolverDeBandeja(); Js("cbPideJava", new { id = n.ServerId, major = n.SuggestedMajor }); };
@@ -233,12 +234,33 @@ internal sealed class WebShell : Window
         }
     }
 
-    private void Cerrar()
+    /// <summary>What the player picked when closing: "bandeja" keeps everything running by the clock, anything else closes all of it.</summary>
+    private async Task CerrarAsync(string modo)
     {
         _pidioCerrar = 0;
-        if (L.Game.Running || L.Game.Busy) { ABandeja(); return; }
+        if (modo == "bandeja") { _ocultoPorJuego = false; ABandeja(); return; }
+        await SalirDelTodoAsync();
+    }
+
+    /// <summary>The download is left paused and Minecraft is closed (asked first, forced by the engine after 15 s); then the window goes.</summary>
+    private async Task SalirDelTodoAsync()
+    {
+        if (_cerrar) return;
         _cerrar = true;
+        _ocultoPorJuego = false;
+        Hide();
+        _bandeja?.Hide();
+        try { if (L.Connected) await L.Client.CallAsync("game.pause", timeout: TimeSpan.FromSeconds(60)); } catch (Exception ex) { App.Log("salir: pausa", ex); }
+        try { if (L.Connected) await L.Client.CallAsync("game.stop", timeout: TimeSpan.FromSeconds(40)); } catch (Exception ex) { App.Log("salir: stop", ex); }
         Close();
+    }
+
+    /// <summary>A second Crownbit was opened: this one comes forward instead.</summary>
+    public void Traer()
+    {
+        if (_cerrar) return;
+        if (!_paginaLista && Opacity == 0) { _carga?.Activate(); return; }
+        VolverDeBandeja();
     }
 
     private void ABandeja()
@@ -248,9 +270,9 @@ internal sealed class WebShell : Window
             _bandeja = new TrayIcon();
             _bandeja.OpenRequested += () => VolverDeBandeja();
             _bandeja.StopRequested += () => _ = Intentar(() => L.Client.CallAsync("game.stop"));
-            _bandeja.ExitRequested += () => { _cerrar = true; Close(); };
+            _bandeja.ExitRequested += () => _ = Intentar(SalirDelTodoAsync);
         }
-        _bandeja.Show(L.Game.Running ? "Crownbit: Minecraft en marcha" : "Crownbit", L.Game.Running, !L.Game.Busy);
+        _bandeja.Show(L.Game.Running ? "Crownbit: Minecraft en marcha" : "Crownbit", L.Game.Running, true);
         Hide();
         L.TrimMemory();
     }
@@ -302,7 +324,7 @@ internal sealed class WebShell : Window
             if (L.Game.Running && IsVisible) { _ocultoPorJuego = true; ABandeja(); }
         }
         else if (!_corriendo && _ocultoPorJuego) VolverDeBandeja(deJuego: true);
-        else if (!_corriendo && !IsVisible) _bandeja?.Show("Crownbit", false, true);
+        else if (!_corriendo && !IsVisible && !_cerrar) _bandeja?.Show("Crownbit", false, true);
     }
 
     private static int Capturas(string id)
@@ -368,9 +390,12 @@ internal sealed class WebShell : Window
             case "listo":   // every entrance of the page ends up here
                 var primera = !_paginaLista;
                 _paginaLista = true; Mostrar(); Js("cbArranque", true);   // the startup sound, now that the window is visible
+                if (primera && L.Game.Running) Js("cbYaAbierto", true);
                 if (primera) { _ = Intentar(BuscarAlArrancarAsync); _ = Intentar(CarasAsync); ConectarSteam(); }
                 break;
-            case "cerrar": Cerrar(); break;
+            case "cerrar": await CerrarAsync(S("modo")); break;
+            case "preguntando": _pidioCerrar = 0; break;   // the page is asking the player: not stuck
+            case "pref": if (S("k") == "alCerrar") Services.NativeSettings.AlCerrar = S("v"); break;
             case "min": WindowState = WindowState.Minimized; break;
             case "arrastrar":
                 // restored only: let Windows run its own title-bar drag, so it can go to another screen
@@ -636,6 +661,6 @@ internal sealed class WebShell : Window
         }));
         var c = JsonSerializer.SerializeToElement(Cuentas());
         var carpetas = L.Config is { } dirs ? new { instancias = dirs.InstanceDirectory, datos = dirs.LauncherDirectory } : null;
-        return new { version = EngineLocator.InstalledVersion(), carpetas, juegos, novedades = novedades.ToList(), cuenta = c.GetProperty("cuenta"), cuentas = c.GetProperty("cuentas") };
+        return new { version = EngineLocator.InstalledVersion(), alCerrar = Services.NativeSettings.AlCerrar, carpetas, juegos, novedades = novedades.ToList(), cuenta = c.GetProperty("cuenta"), cuentas = c.GetProperty("cuentas") };
     }
 }

@@ -110,6 +110,16 @@ internal static class NativeSettings
         set { _style = value; Save(); }
     }
 
+    private static string? _alCerrar;
+    private static bool _alCerrarLeido;
+
+    /// <summary>What closing the window does: "bandeja" (stays by the clock) or "cerrar" (all of it). Null: ask every time.</summary>
+    public static string? AlCerrar
+    {
+        get { if (!_alCerrarLeido) { _alCerrar = ReadString("alCerrar"); _alCerrarLeido = true; } return _alCerrar; }
+        set { _alCerrar = value is "bandeja" or "cerrar" ? value : null; _alCerrarLeido = true; Save(); }
+    }
+
     private static bool? _packAccent;
 
     /// <summary>Whether the modpack's own colour wins over the style's (on by default). Off: every style keeps its own colour.</summary>
@@ -211,7 +221,7 @@ internal static class NativeSettings
             var root = (File.Exists(FilePath) ? TryParse(File.ReadAllText(FilePath)) : null) ?? new System.Text.Json.Nodes.JsonObject();
             var mine = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(new
             {
-                splash = Splash, retired = Retired.ToArray(), style = Style, packAccent = PackAccent,
+                splash = Splash, alCerrar = AlCerrar, retired = Retired.ToArray(), style = Style, packAccent = PackAccent,
                 fpsMin = FpsMin, fpsMax = FpsMax, fpsFixed = FpsFixed, styleColors = StyleColors, debug = Debug.ToArray()
             }))!.AsObject();
             foreach (var (key, value) in mine.ToList()) { mine.Remove(key); root[key] = value; }

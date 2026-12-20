@@ -11,11 +11,28 @@ public partial class App : Application
     /// <summary>Version B (the prototype itself) by default; CROWNBIT_UI=a opens the native WPF screens (version A).</summary>
     private void AlArrancar(object sender, StartupEventArgs e)
     {
+        if (!SoyLaUnica()) { Shutdown(); return; }
         MigrarCarpetas();   // before anything opens them (log, preferences, web profile, engine)
         var a = Environment.GetEnvironmentVariable("CROWNBIT_UI") == "a" || Environment.GetEnvironmentVariable("CROWNBIT_PANTALLA") != null || !Services.LoginMicrosoft.Disponible();
         MainWindow = a ? new MainWindow() : new WebShell();
         MainWindow.Show();
     }
+
+    private System.Threading.Mutex? _unica;
+    private System.Threading.EventWaitHandle? _mostrar;
+
+    /// <summary>One Crownbit at a time: a second one asks the first to come forward and leaves. A test run (EMPI_USER_DATA) counts apart.</summary>
+    private bool SoyLaUnica()
+    {
+        var aparte = Environment.GetEnvironmentVariable("EMPI_USER_DATA") is { Length: > 0 } d && d != "shared" ? "-" + d.ToLowerInvariant().Replace('\\', '_').Replace('/', '_').Replace(':', '_') : "";
+        _mostrar = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.AutoReset, @"Local\Crownbit-Mostrar" + aparte);
+        _unica = new System.Threading.Mutex(true, @"Local\Crownbit-UI" + aparte, out var primera);
+        if (!primera) { AllowSetForegroundWindow(-1); _mostrar.Set(); return false; }
+        System.Threading.ThreadPool.RegisterWaitForSingleObject(_mostrar, (_, _) => Dispatcher.BeginInvoke(() => (MainWindow as WebShell)?.Traer()), null, -1, false);
+        return true;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(int proceso);
 
     public App()
     {

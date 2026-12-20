@@ -76,6 +76,6 @@ public sealed class EngineHost : IAsyncDisposable
     {
         try { await Client.CallAsync("engine.shutdown", timeout: TimeSpan.FromSeconds(2)).ConfigureAwait(false); } catch { }
         await Client.DisposeAsync().ConfigureAwait(false);
-        try { if (!Process.WaitForExit(1500)) Process.Kill(true); } catch { }
+        try { if (!Process.WaitForExit(1500)) Process.Kill(); } catch { }   // the engine only: a Minecraft it started must survive it
     }
 }

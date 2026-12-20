@@ -21,7 +21,10 @@ if (window.__cb) {
 
   /* Jugar / Instalar / Actualizar: lo hace el motor */
   const lanzarProto = lanzar; /* la pantalla de carga del prototipo */
+  let mcAbierto = false; /* un Minecraft que ya corría (de otra sesión) */
+  window.cbYaAbierto = () => { mcAbierto = true; notificar('Minecraft ya está abierto', 'No hace falta abrirlo otra vez', 'rosa'); };
   lanzar = (id, opciones) => {
+    if (mcAbierto) { SON.error(); avisar('Minecraft ya está abierto'); return; }
     const j = juego(id), bajando = descDe(j, version(j));
     if (bajando) { if (bajando.estado === 'pausa') reanudarDescarga(bajando); abrirVistaDesc(bajando, rectJugar()); return; }
     if (!version(j).instalada) { iniciarDescarga(j); return; }
@@ -49,6 +52,7 @@ if (window.__cb) {
   const buscarVersion = id => { for (const j of JUEGOS) { const v = j.versiones.find(v => v.id === id); if (v) return [j, v]; } return []; };
   const quitarDesc = d => { DESCS.splice(DESCS.indexOf(d), 1); if (vistaDesc && vistaDesc.d === d) { esperaCursor(false); cerrarVista(false); } };
   window.cbJuego = g => {
+    if (!g.corriendo) mcAbierto = false;
     const [j, v] = buscarVersion(g.id); if (!j) return;
     if (carga && carga.motor && !carga.listo) { /* Jugar en marcha */
       if (carga.vid !== v.id) return;
