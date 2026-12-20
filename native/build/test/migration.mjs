@@ -3,10 +3,11 @@
 // shortcut names, its own folders, and small dummy programs (an NSIS exe that just sleeps) instead of the real launcher.
 // What it proves, step by step, is what has to happen on a player's PC when the classic launcher updates into the native one:
 //   1  the classic program is closed and uninstalled with the protocol electron-builder's uninstaller speaks
-//   2  the native files land in the same folder, the registration is replaced, existing shortcuts survive
+//   2  the native files land in a sibling "Crownbit" folder (the old "Empi Launcher" one is removed), the registration is replaced,
+//      existing shortcuts survive
 //   3  --force-run starts the new launcher; native -> native updates work through the same path
 //   4  the uninstaller removes everything it installed (and only that) and stops what is running from there
-//   5  a folder that is not called "Empi Launcher" gets that name appended, so an uninstall can never wipe someone's folder
+//   5  a folder that is not called "Crownbit" gets that name appended, so an uninstall can never wipe someone's folder
 import { execFileSync, spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -29,6 +30,10 @@ function findMakensis() {
         const candidate = path.join(cache, dir, 'makensis.exe')
         if (fs.existsSync(candidate)) return candidate
     }
+    for (const base of [process.env['ProgramFiles(x86)'], process.env.ProgramFiles]) {   // NSIS installed by its own setup
+        const installed = path.join(base || '', 'NSIS', 'makensis.exe')
+        if (base && fs.existsSync(installed)) return installed
+    }
     throw new Error('makensis.exe not found (set MAKENSIS)')
 }
 const makensis = findMakensis()
@@ -41,13 +46,14 @@ const id = crypto.randomBytes(4).toString('hex')
 const GUID = `empi-test-${id}`
 const SHORTCUT = `Empi Launcher TEST ${id}`
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'empi-migration-'))
-const installDir = path.join(root, 'Programs', 'Empi Launcher')
+const installDir = path.join(root, 'Programs', 'Empi Launcher')   // where the classic launcher and 4.0.x live
+const newDir = path.join(root, 'Programs', 'Crownbit')             // where the update has to land
 const userData = path.join(root, 'userdata')
 fs.mkdirSync(userData, { recursive: true })
 fs.writeFileSync(path.join(userData, 'config.json'), '{"accounts":"stay"}')
 const uninstallLog = path.join(root, 'old-uninstaller-args.log')
 // where the installer goes when it is pointed at a folder it cannot write to (the real one is in the person's profile: never used by a test)
-const fallbackDir = path.join(root, 'Fallback', 'Empi Launcher')
+const fallbackDir = path.join(root, 'Fallback', 'Crownbit')
 
 const uninstallKey = `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${GUID}`
 const installKey = `HKCU\\Software\\${GUID}`
@@ -85,7 +91,7 @@ function start(exe) {
 
 function cleanUp() {
     for (const pid of bystanders) { try { execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' }) } catch { /* gone */ } }
-    for (const dir of [installDir, path.join(root, 'Games', 'Empi Launcher')]) {
+    for (const dir of [installDir, newDir, path.join(root, 'Games', 'Crownbit'), fallbackDir]) {
         try { ps(`Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith('${dir}\\', 'OrdinalIgnoreCase') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`) } catch { /* nothing */ }
     }
     for (const key of [uninstallKey, installKey]) { try { execFileSync('reg', ['delete', key, '/f'], { stdio: 'ignore' }) } catch { /* not there */ } }
@@ -126,7 +132,7 @@ try {
     const stage = path.join(root, 'stage')
     fs.mkdirSync(path.join(stage, 'runtime'), { recursive: true })
     fs.mkdirSync(path.join(stage, 'engine', 'src'), { recursive: true })
-    fs.copyFileSync(sleeper, path.join(stage, 'Empi Launcher.exe'))
+    fs.copyFileSync(sleeper, path.join(stage, 'Crownbit.exe'))
     fs.copyFileSync(sleeper, path.join(stage, 'runtime', 'electron.exe'))
     fs.writeFileSync(path.join(stage, 'engine', 'src', 'main.js'), '// engine')
     const build = (version) => {
@@ -152,42 +158,59 @@ const run = (exe, args) => execFileSync(exe, args, { windowsVerbatimArguments: t
     run(setup300, ['--updated', '/S', '--force-run'])   // no /D: the folder comes from the registration, as with electron-updater
     check('the classic launcher was closed', !alive(oldPid))
     check('its uninstaller ran with the electron-builder protocol', fs.existsSync(uninstallLog) && /\/S/.test(fs.readFileSync(uninstallLog, 'latin1')) && /KEEP_APP_DATA/.test(fs.readFileSync(uninstallLog, 'latin1')) && fs.readFileSync(uninstallLog, 'latin1').includes(`INSTDIR=${installDir}`), fs.existsSync(uninstallLog) ? fs.readFileSync(uninstallLog, 'latin1').trim() : 'no log')
-    check('the classic files are gone', !fs.existsSync(path.join(installDir, 'resources', 'app.asar')))
-    check('the native files are in the same folder', fs.existsSync(path.join(installDir, 'runtime', 'electron.exe')) && fs.existsSync(path.join(installDir, 'engine', 'src', 'main.js')) && fs.existsSync(path.join(installDir, 'Uninstall Empi Launcher.exe')))
-    check('one entry in Apps, now the native version', regValue(uninstallKey, 'DisplayVersion') === '3.0.0' && regValue(uninstallKey, 'DisplayName') === 'Empi Launcher 3.0.0', regValue(uninstallKey, 'DisplayName'))
-    check('the registered uninstaller is the native one', (regValue(uninstallKey, 'QuietUninstallString') || '').includes(`${installDir}\\Uninstall Empi Launcher.exe`))
+    check('the classic program and its folder are gone', !fs.existsSync(installDir), fs.existsSync(installDir) ? fs.readdirSync(installDir).join(',') : '')
+    check('the native files are in the sibling Crownbit folder', fs.existsSync(path.join(newDir, 'runtime', 'electron.exe')) && fs.existsSync(path.join(newDir, 'engine', 'src', 'main.js')) && fs.existsSync(path.join(newDir, 'Uninstall Crownbit.exe')))
+    check('one entry in Apps, now the native version', regValue(uninstallKey, 'DisplayVersion') === '3.0.0' && regValue(uninstallKey, 'DisplayName') === 'Crownbit 3.0.0', regValue(uninstallKey, 'DisplayName'))
+    check('the registered uninstaller is the native one', (regValue(uninstallKey, 'QuietUninstallString') || '').includes(`${newDir}\\Uninstall Crownbit.exe`) && regValue(installKey, 'InstallLocation') === newDir)
     check('the Start menu shortcut was kept (and points at the new program)', fs.existsSync(path.join(startMenu, `${SHORTCUT}.lnk`)))
     check('no desktop shortcut appeared where there was none', !fs.existsSync(path.join(desktop, `${SHORTCUT}.lnk`)))
-    check('--force-run started the new launcher', runningFrom(installDir).includes('Empi Launcher.exe'))
+    check('--force-run started the new launcher', runningFrom(newDir).includes('Crownbit.exe'))
     check('the player\'s data was not touched', fs.readFileSync(path.join(userData, 'config.json'), 'utf8') === '{"accounts":"stay"}')
 
     // ---- native -> native: the engine (runtime\electron.exe) is running too and must be stopped ----------------------
-    start(path.join(installDir, 'runtime', 'electron.exe'))
+    start(path.join(newDir, 'runtime', 'electron.exe'))
     await sleep(800)
-    const before = runningFrom(installDir).length
+    const before = runningFrom(newDir).length
     run(setup301, ['--updated', '/S', '--force-run'])
-    check('a native update closed the launcher and its engine and started the launcher again', before >= 2 && runningFrom(installDir).length === 1 && runningFrom(installDir)[0] === 'Empi Launcher.exe', `${before} before, now ${runningFrom(installDir).join(',')}`)
+    check('a native update closed the launcher and its engine and started the launcher again', before >= 2 && runningFrom(newDir).length === 1 && runningFrom(newDir)[0] === 'Crownbit.exe', `${before} before, now ${runningFrom(newDir).join(',')}`)
     check('and the entry now says 3.0.1', regValue(uninstallKey, 'DisplayVersion') === '3.0.1')
 
     // ---- 4: uninstall ---------------------------------------------------------------------------------------------------
     const quiet = regValue(uninstallKey, 'QuietUninstallString')
     check('there is a quiet uninstall command', !!quiet)
-    run(path.join(installDir, 'Uninstall Empi Launcher.exe'), ['/currentuser', '/S'])
-    const gone = await waitFor(() => !fs.existsSync(path.join(installDir, 'Empi Launcher.exe')), 30000)
+    run(path.join(newDir, 'Uninstall Crownbit.exe'), ['/currentuser', '/S'])
+    const gone = await waitFor(() => !fs.existsSync(path.join(newDir, 'Crownbit.exe')), 30000)
     check('the uninstaller removed the program', gone)
-    check('and stopped what was running from there', await waitFor(() => runningFrom(installDir).length === 0, 10000))
+    check('and stopped what was running from there', await waitFor(() => runningFrom(newDir).length === 0, 10000))
     check('and its registration and shortcut', await waitFor(() => !regExists(uninstallKey) && !fs.existsSync(path.join(startMenu, `${SHORTCUT}.lnk`)), 10000))
     check('and left the player\'s data alone', fs.existsSync(path.join(userData, 'config.json')))
 
-    // ---- 5: a fresh install into a folder that is not called "Empi Launcher" ------------------------------------------
+    // ---- 5: a fresh install into a folder that is not called "Crownbit" ------------------------------------------
     const games = path.join(root, 'Games')
     run(setup300, ['/S', `/D=${games}`])
-    const appFolder = path.join(games, 'Empi Launcher')
-    check('the app folder name is appended to a chosen folder', fs.existsSync(path.join(appFolder, 'Empi Launcher.exe')) && !fs.existsSync(path.join(games, 'Empi Launcher.exe')))
+    const appFolder = path.join(games, 'Crownbit')
+    check('the app folder name is appended to a chosen folder', fs.existsSync(path.join(appFolder, 'Crownbit.exe')) && !fs.existsSync(path.join(games, 'Crownbit.exe')))
     check('a first install creates both shortcuts', fs.existsSync(path.join(startMenu, `${SHORTCUT}.lnk`)) && fs.existsSync(path.join(desktop, `${SHORTCUT}.lnk`)))
     check('and does not start the launcher unless told to', runningFrom(appFolder).length === 0)
-    run(path.join(appFolder, 'Uninstall Empi Launcher.exe'), ['/currentuser', '/S'])
-    check('and uninstalls cleanly', await waitFor(() => !fs.existsSync(path.join(appFolder, 'Empi Launcher.exe')) && !fs.existsSync(path.join(desktop, `${SHORTCUT}.lnk`)), 30000))
+    run(path.join(appFolder, 'Uninstall Crownbit.exe'), ['/currentuser', '/S'])
+    check('and uninstalls cleanly', await waitFor(() => !fs.existsSync(path.join(appFolder, 'Crownbit.exe')) && !fs.existsSync(path.join(desktop, `${SHORTCUT}.lnk`)), 30000))
+
+    // ---- 7: a native 4.0.x (built from its own installer.nsi, commit eda303b) updates into the Crownbit folder ---------------
+    const oldNative = path.join(root, 'installer-4.0.x.nsi')
+    fs.writeFileSync(oldNative, execFileSync('git', ['show', 'eda303b:native/build/installer.nsi'], { cwd: here, encoding: 'utf8' }))
+    const setup40 = path.join(root, 'setup-4.0.2.exe')
+    nsis(oldNative, { VERSION: '4.0.2', STAGE: stage, OUTFILE: setup40, APP_GUID: GUID, SHORTCUT_NAME: SHORTCUT, FALLBACK_DIR: fallbackDir, ICON: icon, ESTIMATED_KB: 1000 })
+    run(setup40, ['/S', `/D=${installDir}`])
+    check('4.0.x installed in the old folder', fs.existsSync(path.join(installDir, 'Crownbit.exe')) && regValue(installKey, 'InstallLocation') === installDir)
+    const pid40 = start(path.join(installDir, 'Crownbit.exe'))
+    await sleep(800)
+    run(setup301, ['--updated', '/S', '--force-run'])   // what 4.0.x's own updater runs (engine/src/handlers/update.js)
+    check('4.0.x was closed and its folder removed', !alive(pid40) && !fs.existsSync(installDir), fs.existsSync(installDir) ? fs.readdirSync(installDir).join(',') : '')
+    check('the update landed in the Crownbit folder and is registered there', fs.existsSync(path.join(newDir, 'Crownbit.exe')) && regValue(installKey, 'InstallLocation') === newDir && regValue(uninstallKey, 'DisplayVersion') === '3.0.1')
+    check('both shortcuts survived the old uninstaller', fs.existsSync(path.join(startMenu, `${SHORTCUT}.lnk`)) && fs.existsSync(path.join(desktop, `${SHORTCUT}.lnk`)))
+    check('and the new launcher was started from there', runningFrom(newDir).includes('Crownbit.exe') && runningFrom(installDir).length === 0)
+    run(path.join(newDir, 'Uninstall Crownbit.exe'), ['/currentuser', '/S'])
+    check('and uninstalls cleanly', await waitFor(() => !fs.existsSync(path.join(newDir, 'Crownbit.exe')) && !fs.existsSync(path.join(desktop, `${SHORTCUT}.lnk`)), 30000))
 
     // ---- 6: aimed at Program Files (where a classic launcher installed "for all users" lives) without being administrator ---------
     // The installer runs as the person: writing there fails on every file. It has to land in the per-user folder instead.
@@ -199,12 +222,12 @@ const run = (exe, args) => execFileSync(exe, args, { windowsVerbatimArguments: t
         console.log('SKIP  installing into Program Files: this shell is administrator, so the folder is writable and there is nothing to fall back from')
     } else {
         run(setup300, ['/S', `/D=${protectedDir}`])
-        check('an install aimed at Program Files lands in the per-user folder instead', fs.existsSync(path.join(fallbackDir, 'Empi Launcher.exe')) && fs.existsSync(path.join(fallbackDir, 'runtime', 'electron.exe')) && fs.existsSync(path.join(fallbackDir, 'Uninstall Empi Launcher.exe')))
-        check('and nothing was written to Program Files', !fs.existsSync(protectedDir))
+        check('an install aimed at Program Files lands in the per-user folder instead', fs.existsSync(path.join(fallbackDir, 'Crownbit.exe')) && fs.existsSync(path.join(fallbackDir, 'runtime', 'electron.exe')) && fs.existsSync(path.join(fallbackDir, 'Uninstall Crownbit.exe')))
+        check('and nothing was written to Program Files', !fs.existsSync(protectedDir) && !fs.existsSync(path.join(path.dirname(protectedDir), 'Crownbit')))
         check('it is registered where it really is', regValue(installKey, 'InstallLocation') === fallbackDir && (regValue(uninstallKey, 'QuietUninstallString') || '').includes(fallbackDir), regValue(installKey, 'InstallLocation'))
         check('and has its shortcuts', fs.existsSync(path.join(startMenu, `${SHORTCUT}.lnk`)) && fs.existsSync(path.join(desktop, `${SHORTCUT}.lnk`)))
-        run(path.join(fallbackDir, 'Uninstall Empi Launcher.exe'), ['/currentuser', '/S'])
-        check('and uninstalls cleanly', await waitFor(() => !fs.existsSync(path.join(fallbackDir, 'Empi Launcher.exe')), 30000))
+        run(path.join(fallbackDir, 'Uninstall Crownbit.exe'), ['/currentuser', '/S'])
+        check('and uninstalls cleanly', await waitFor(() => !fs.existsSync(path.join(fallbackDir, 'Crownbit.exe')), 30000))
     }
 } catch (err) {
     check('the test itself ran', false, err.stack || String(err))
