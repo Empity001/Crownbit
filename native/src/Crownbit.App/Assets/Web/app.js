@@ -2765,8 +2765,11 @@ function launcherObligatorio() {
 }
 function pantallaMantGlobal() {
   if (salida || (!carga && !$('#carga').hidden)) return; /* con la app cerrada no hay pantalla: sale al volver a abrir */
-  if (carga || vistaDesc || (pantallaLauncher && !pantallaLauncher.mant)) { avisar('Cierra primero lo que está en pantalla'); return; }
+  /* con Minecraft cargando o abierto, o Crownbit actualizándose, espera: ticMant lo vuelve a intentar */
+  if (carga || (pantallaLauncher && !pantallaLauncher.mant)) { relojMant(); return; }
   cerrarMenu(); cerrarDialogo(); cancelarPendiente(); pausarDescargas();
+  DESCS.filter(d => d.real && d.estado === 'activa').forEach(d => { d.porMant = true; pausarDescarga(d); });
+  if (vistaDesc) quitarVistaYa();
   [...$('#notis').children].filter(n => n.textContent.startsWith('Terminó el mantenimiento')).forEach(n => n.remove());
   const capa = $('#descarga'), { el: borde } = bordeSvg('amarillo'), fin = finMant(LAUNCHER.mant), ya = !!pantallaLauncher;
   const cerrar = boton({ id: 'b-mant-cerrar', 'data-mantener': '1000', onclick: salir }, 'Cerrar');
@@ -2788,6 +2791,7 @@ function levantarMantGlobal() {
   anim(L.capa, [{ opacity: 1 }, { opacity: 0 }], { duration: 240, easing: E.sale, fill: 'forwards' }).onfinish = () => {
     if (pantallaLauncher !== L) return;
     quitarVistaYa(); volverUI(); reanudarDescargas();
+    DESCS.filter(d => d.porMant).forEach(d => { d.porMant = false; reanudarDescarga(d); });
     notificar('Terminó el mantenimiento', 'Ya puedes jugar', 'rosa');
   };
 }
@@ -2807,6 +2811,7 @@ function ticMant() {
   } else pintarJugar();
   if (LAUNCHER.mant) {
     if (!mantActiva(LAUNCHER.mant)) levantarMantGlobal();
+    else if (!(pantallaLauncher && pantallaLauncher.mant)) pantallaMantGlobal();
     else { const c = $('.mant-cuenta'), f = finMant(LAUNCHER.mant); if (c && f) c.textContent = faltan(f - Date.now()); }
   }
   relojMant();

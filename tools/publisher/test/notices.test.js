@@ -201,3 +201,10 @@ test('a modpack with only a whitelist is not a problem', () => {
     assert.deepStrictEqual(notices.problems(doc), [])
     assert.ok(engine.sanitize(doc).modpacks.W.whitelist)
 })
+
+test('the allow list of the global maintenance is kept with names and published with ids only', () => {
+    notices.saveAccess({ launcher: { maintenance: { active: true, allow: [{ name: 'Empi_Ty', uuid: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' }, { name: 'x', uuid: 'malo' }] } } })
+    assert.deepStrictEqual(notices.readState().launcher.maintenance.allow, [{ name: 'Empi_Ty', uuid: 'aaaaaaaabbbbccccddddeeeeeeeeeeee' }])
+    const { doc } = notices.buildDoc(JSON.parse(JSON.stringify({ notices: [], modpacks: {}, launcher: notices.readState().launcher })), () => '')
+    assert.deepStrictEqual(doc.launcher.maintenance.allow, ['aaaaaaaabbbbccccddddeeeeeeeeeeee'])
+})

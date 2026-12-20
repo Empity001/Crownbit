@@ -398,6 +398,18 @@ function nuUntilControls(key, maintenance, touch) {
     return [h('div', { class: 'nx-two' }, nuField('Hasta el día (opcional)', input('date', 'date')), nuField('A las (opcional)', input('time', 'time'))), phrase]
 }
 
+/** The accounts that still get in during a maintenance, added by Minecraft name. `key` is the modpack, or '*' for the whole launcher. */
+function nuAllowField(key, m, touch, note) {
+    const add = async () => {
+        try { const found = await api(`/api/notices/uuid?name=${encodeURIComponent(nu.newAllow[key] || '')}`); if (!(m.allow ||= []).some((x) => x.uuid === found.uuid)) m.allow.push(found); nu.newAllow[key] = ''; touch(); nuPaint() } catch (err) { toast(err.message, true) }
+    }
+    const chip = (a) => h('span', { class: 'chip' }, a.name, h('button', { class: 'chip-x', title: 'Quitar', onclick: () => { m.allow = m.allow.filter((x) => x.uuid !== a.uuid); touch(); nuPaint() } }, '×'))
+    const input = h('input', { placeholder: 'Nombre de Minecraft', maxlength: 16, 'aria-label': 'Nombre de Minecraft', value: nu.newAllow[key] || '', oninput: (ev) => { nu.newAllow[key] = ev.target.value }, onkeydown: (ev) => { if (ev.key === 'Enter') add() } })
+    return h('div', { class: 'field' }, h('span', { class: 'label' }, 'Jugadores que sí pueden entrar (cuenta de Microsoft; los que juegan sin conexión nunca)'), h('div', { class: 'chips' }, (m.allow || []).map(chip)),
+        h('small', { class: 'muted' }, note),
+        h('div', { class: 'nx-add' }, input, h('button', { class: 'btn small', onclick: add }, 'Agregar')))
+}
+
 function nuMaintenanceView() {
     const packs = nu.data.packs.filter((p) => p.active)
     const entry = (id) => (nu.access.modpacks[id] ||= {})
@@ -405,9 +417,9 @@ function nuMaintenanceView() {
     const all = (nu.access.launcher.maintenance ||= { active: false, until: null, untilHasTime: false })
     const whole = h('section', { class: 'module nx-all' },
         h('div', { class: 'module-head' }, h('h2', {}, 'Todo el launcher')),
-        h('label', { class: 'check' }, h('input', { type: 'checkbox', id: 'nxAll', checked: all.active, onchange: (e) => { all.active = e.target.checked; touch(); nuPaint() } }), 'Mantenimiento de todo el launcher: nadie juega ningún modpack'),
-        all.active ? nuUntilControls('*', all, touch) : null,
-        h('small', { class: 'muted' }, 'El launcher 3.10.2 no entiende esto y deja jugar normal; solo lo respeta Crownbit 4.0.0 o posterior.'))
+        h('label', { class: 'check' }, h('input', { type: 'checkbox', id: 'nxAll', checked: all.active, onchange: (e) => { all.active = e.target.checked; touch(); nuPaint() } }), 'Mantenimiento de todo el launcher: nadie juega ningún modpack (salvo los de la lista)'),
+        all.active ? [...nuUntilControls('*', all, touch), nuAllowField('*', all, touch, 'De estos jugadores se publica el id de su cuenta, no el nombre.')] : null,
+        h('small', { class: 'muted' }, 'El launcher 3.10.2 no entiende esto y deja jugar normal; solo lo respeta Crownbit 4.0.0 o posterior. La lista de jugadores necesita la 4.1.1; los anteriores los bloquean igual.'))
     const summaryChips = (e) => [e.maintenance?.active && h('span', { class: 'chip warn' }, 'Mantenimiento'), e.schedule?.from && Date.parse(e.schedule.from) > Date.now() && h('span', { class: 'chip' }, `Desde ${new Date(e.schedule.from).toLocaleDateString('es-MX')}`), e.schedule?.until && h('span', { class: 'chip' }, `Hasta ${new Date(e.schedule.until).toLocaleDateString('es-MX')}`), e.novedades && h('span', { class: 'chip' }, 'Novedades')]
     const card = (p) => {
         const e = entry(p.id)
@@ -416,20 +428,13 @@ function nuMaintenanceView() {
         if (!open) return h('div', { class: 'module nx-pack' }, head)
         const m = (e.maintenance ||= { active: false, message: '', until: null, untilHasTime: false, allow: [] })
         const s = (e.schedule ||= { from: null, until: null })
-        const allowChip = (a) => h('span', { class: 'chip' }, a.name, h('button', { class: 'chip-x', title: 'Quitar', onclick: () => { m.allow = m.allow.filter((x) => x.uuid !== a.uuid); touch(); nuPaint() } }, '×'))
-        const addAllowed = async () => {
-            try { const found = await api(`/api/notices/uuid?name=${encodeURIComponent(nu.newAllow[p.id] || '')}`); if (!(m.allow ||= []).some((x) => x.uuid === found.uuid)) m.allow.push(found); nu.newAllow[p.id] = ''; touch(); nuPaint() } catch (err) { toast(err.message, true) }
-        }
-        const nameInput = h('input', { placeholder: 'Nombre de Minecraft', maxlength: 16, 'aria-label': 'Nombre de Minecraft', value: nu.newAllow[p.id] || '', oninput: (ev) => { nu.newAllow[p.id] = ev.target.value }, onkeydown: (ev) => { if (ev.key === 'Enter') addAllowed() } })
         return h('div', { class: 'module nx-pack open' }, head,
             h('div', { class: 'nx-pack-body' },
                 h('div', { class: 'nx-block' },
                     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: m.active, onchange: (ev) => { m.active = ev.target.checked; touch(); nuPaint() } }), 'Mantenimiento: nadie juega ni actualiza este modpack'),
                     m.active ? [
                         ...nuUntilControls(p.id, m, touch),
-                        h('div', { class: 'field' }, h('span', { class: 'label' }, 'Jugadores que sí pueden entrar (cuenta de Microsoft; los que juegan sin conexión nunca)'), h('div', { class: 'chips' }, (m.allow || []).map(allowChip)),
-                            h('small', { class: 'muted' }, 'De estos jugadores sí se publica el id de su cuenta (lo necesita el launcher 3.10.2).'),
-                            h('div', { class: 'nx-add' }, nameInput, h('button', { class: 'btn small', onclick: addAllowed }, 'Agregar')))
+                        nuAllowField(p.id, m, touch, 'De estos jugadores sí se publica el id de su cuenta (lo necesita el launcher 3.10.2).')
                     ] : null),
                 h('div', { class: 'nx-block' }, h('span', { class: 'label' }, 'Agenda'), h('div', { class: 'nx-two' },
                     nuField('Disponible desde', h('input', { type: 'datetime-local', value: nuToLocal(s.from), onchange: (ev) => { s.from = nuFromLocal(ev.target.value); touch() } })),

@@ -158,7 +158,7 @@ function register(handlers, state) {
         const m = N.maintenanceNow(mem.doc && mem.doc.modpacks[id] && mem.doc.modpacks[id].maintenance, now)
         return {
             acceso: { state: access.state, allowed: N.blockingMessage(access) === null, enLista: whitelistOn && mem.doc ? N.isListed(mem.doc, id, account.uuid, account.type) : null, message: N.blockingMessage(access) },
-            mantenimiento: m ? { message: m.message, until: m.until, untilHasTime: m.untilHasTime, allowed: account.type !== 'offline' && m.allow.includes(N.compactUuid(account.uuid)) } : null
+            mantenimiento: m ? { message: m.message, until: m.until, untilHasTime: m.untilHasTime, allowed: N.letsIn(m, account.uuid, account.type) } : null
         }
     }
 
@@ -242,7 +242,10 @@ function register(handlers, state) {
         const gate = accessFor('')
         const packs = {}
         for (const id of new Set([...Object.keys(flags), ...Object.keys(modpacks)])) packs[id] = packView(id, !!flags[id], now)
-        const global = N.maintenanceNow(mem.doc && mem.doc.launcher.maintenance, now)
+        // an account on its allow list sees no global maintenance at all
+        const account = who()
+        let global = N.maintenanceNow(mem.doc && mem.doc.launcher.maintenance, now)
+        if (global && N.letsIn(global, account.uuid, account.type)) global = null
         const novedades = N.activeNotices(mem.doc, now).filter((n) => n.kind === 'novedad')
             .map((n) => ({ id: n.id, severity: n.severity, targets: n.targets, title: n.title, body: n.body, date: n.date, time: n.time, version: n.version, publishedAt: n.publishedAt }))
         return {

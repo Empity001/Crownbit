@@ -416,7 +416,8 @@ window.cbMandoSteam = d => { window.__famSteam = d && d.fam; };
     refrescarEstados(); pintarJugar(); relojMant();
     if (d.mantenimientoGlobal) {
       LAUNCHER.mant = aMant(d.mantenimientoGlobal);
-      if (!pantallaLauncher) pantallaMantGlobal(); else relojMant();
+      if (!pantallaLauncher) pantallaMantGlobal();
+      relojMant();
     } else if (LAUNCHER.mant) levantarMantGlobal();
     if (d.launcher && d.launcher.blocked && !pantallaLauncher) {
       LAUNCHER.nueva = LAUNCHER.nueva || d.launcher.minVersion;

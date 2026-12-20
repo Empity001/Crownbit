@@ -61,6 +61,13 @@ const at = (iso) => Date.parse(iso)
     check('without a file nothing is blocked', lib.accessOf(null, PACK, ctx()).state === 'ok')
 }
 
+// ---- 4.1.1: the global maintenance has its own allow list
+{
+    const some = lib.sanitize({ version: 1, launcher: { maintenance: { active: true, allow: ['aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 'no'] } }, notices: [], modpacks: {} })
+    const who = { nowMs: Date.now(), uuid: 'aaaaaaaabbbbccccddddeeeeeeeeeeee', type: 'microsoft' }
+    check('global maintenance lets the listed Microsoft account in, never offline or unlisted ones', lib.accessOf(some, 'P', who).state === 'ok' && lib.accessOf(some, 'P', { ...who, type: 'offline' }).global === true && lib.accessOf(some, 'P', { ...who, uuid: 'f'.repeat(32) }).global === true)
+}
+
 // ---- 4.0.0: global maintenance, novedades, whitelist ---------------------------------------------------------------------------------
 {
     const hash = require('../../tools/publisher/lib/whitelist.js').hashOf(PACK, ACCOUNT)

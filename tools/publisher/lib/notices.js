@@ -187,13 +187,17 @@ function imageOf(id) {
 }
 
 /** Maintenance, schedule, "novedades" per modpack, and what is of the whole launcher. What the request does not mention is kept. */
+const allowList = (list) => (Array.isArray(list) ? list : []).map((a) => ({ name: text(a.name, 24), uuid: launcherRules.compactUuid(a.uuid) })).filter((a) => /^[0-9a-f]{32}$/.test(a.uuid)).slice(0, 40)
+/** The names stay on this PC: what is published is only the ids. */
+const published = (m) => ({ ...m, ...(m.allow ? { allow: m.allow.map((a) => a.uuid) } : {}) })
+
 function saveAccess(body) {
     const state = readState()
     let modpacks = {}
     for (const [id, entry] of Object.entries(body.modpacks && typeof body.modpacks === 'object' ? body.modpacks : {})) {
         const out = {}
         const m = entry.maintenance
-        if (m && m.active) out.maintenance = { active: true, message: text(m.message, 300), until: iso(m.until), untilHasTime: !!(m.untilHasTime && m.until), allow: (Array.isArray(m.allow) ? m.allow : []).map((a) => ({ name: text(a.name, 24), uuid: launcherRules.compactUuid(a.uuid) })).filter((a) => /^[0-9a-f]{32}$/.test(a.uuid)).slice(0, 40) }
+        if (m && m.active) out.maintenance = { active: true, message: text(m.message, 300), until: iso(m.until), untilHasTime: !!(m.untilHasTime && m.until), ...(allowList(m.allow).length ? { allow: allowList(m.allow) } : {}) }
         const s = entry.schedule
         if (s && (s.from || s.until)) out.schedule = { from: iso(s.from), until: iso(s.until) }
         if (entry.novedades) { if (!launcherRules.link(entry.novedades)) throw new Error(`El enlace de novedades de ${id} tiene que empezar por https://`); out.novedades = String(entry.novedades).trim() }
@@ -204,7 +208,7 @@ function saveAccess(body) {
     const sent = body.launcher || {}
     if ('maintenance' in sent) {
         const m = sent.maintenance
-        if (m && m.active) launcher.maintenance = { active: true, until: iso(m.until), untilHasTime: !!(m.untilHasTime && m.until) }
+        if (m && m.active) launcher.maintenance = { active: true, until: iso(m.until), untilHasTime: !!(m.untilHasTime && m.until), ...(allowList(m.allow).length ? { allow: allowList(m.allow) } : {}) }
         else delete launcher.maintenance
     }
     for (const key of ['minVersion', 'novedades', 'support']) if (key in sent) delete launcher[key]
@@ -254,14 +258,16 @@ function buildDoc(state, pageFor, lists = whitelist.read()) {
     const modpacks = {}
     for (const [id, entry] of Object.entries(state.modpacks || {})) {
         modpacks[id] = {
-            ...(entry.maintenance ? { maintenance: { ...entry.maintenance, allow: (entry.maintenance.allow || []).map((a) => a.uuid) } } : {}),
+            ...(entry.maintenance ? { maintenance: published(entry.maintenance) } : {}),
             ...(entry.schedule ? { schedule: entry.schedule } : {}),
             ...(entry.novedades ? { novedades: entry.novedades } : {})
         }
     }
     // hashes only: the names and ids stay in whitelist.json on this PC
     for (const [id, entries] of Object.entries(lists)) if (entries.length) modpacks[id] = { ...modpacks[id], whitelist: { v: 1, hashes: whitelist.hashesFor(id, entries) } }
-    const doc = { version: 1, generatedAt: new Date().toISOString(), launcher: state.launcher || {}, notices, modpacks }
+    const launcher = { ...(state.launcher || {}) }
+    if (launcher.maintenance) launcher.maintenance = published(launcher.maintenance)
+    const doc = { version: 1, generatedAt: new Date().toISOString(), launcher, notices, modpacks }
     return { doc, files }
 }
 
