@@ -287,6 +287,7 @@ internal sealed class WebShell : Window
         if (_cerrar) return;
         _cerrar = true;
         _ocultoPorJuego = false;
+        _abriendo?.Retirar();
         Hide();
         _bandeja?.Hide();
         try { if (L.Connected) await L.Client.CallAsync("game.pause", timeout: TimeSpan.FromSeconds(60)); } catch (Exception ex) { App.Log("salir: pausa", ex); }
@@ -320,6 +321,7 @@ internal sealed class WebShell : Window
     private void VolverDeBandeja(bool deJuego = false)
     {
         _ocultoPorJuego = false;
+        _abriendo?.Retirar();   // the launcher is back: nothing left to announce
         if (deJuego) { Opacity = 0; _ = Task.Delay(2500).ContinueWith(_ => Dispatcher.BeginInvoke(Mostrar)); } // never left invisible
         Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Maximized;
@@ -355,15 +357,32 @@ internal sealed class WebShell : Window
         var antes = (_ocupado, _corriendo);
         (_ocupado, _corriendo) = (L.Game.Busy, L.Game.Running);
         EnviarJuego();
+        if (L.Game.Phase != "running") _abriendo?.Retirar();   // closed, crashed or being stopped
         if (_ocupado) return;
         if (antes._ocupado && L.SelectedId is { } id) await Intentar(() => EnviarVersionAsync(id));
         if (_corriendo && !antes._corriendo)
         {
             await Task.Delay(1100); // the page shows "Minecraft is open" for a moment, then hides
-            if (L.Game.Running && IsVisible) { _ocultoPorJuego = true; ABandeja(); }
+            if (L.Game.Running && IsVisible) { _ocultoPorJuego = true; ABandeja(); await AvisarAperturaAsync(); }
         }
         else if (!_corriendo && _ocultoPorJuego) VolverDeBandeja(deJuego: true);
         else if (!_corriendo && !IsVisible && !_cerrar) _bandeja?.Show("Crownbit", false, true);
+    }
+
+    private VentanaAbriendo? _abriendo;
+
+    /// <summary>Java is up but Minecraft's window takes a while: a corner notice says so until it shows.</summary>
+    private async Task AvisarAperturaAsync()
+    {
+        try
+        {
+            var pid = (await L.Client.CallAsync<GameStatus>("game.status")).Pid;
+            if (pid is not { } p || !_ocultoPorJuego || _cerrar || L.Game.Phase != "running") return;
+            _abriendo?.Retirar();
+            _abriendo = new VentanaAbriendo(p, _ => { _abriendo = null; L.TrimMemory(); });
+            _abriendo.Show();
+        }
+        catch (Exception ex) { App.Log("aviso de apertura", ex); }
     }
 
     private static int Capturas(string id)
