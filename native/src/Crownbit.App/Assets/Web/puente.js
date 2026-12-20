@@ -110,7 +110,7 @@ if (window.__cb) {
       quitarDesc(d);
       /* lo instaló a propósito: entra en su fila (si no estaba) */
       if (!d.java && d.tipo === 'instalar' && n.instalada && !RECIENTES.includes(j.id)) { RECIENTES.unshift(j.id); guardar(); if (!estado.panel) { pintarFila(); actualizarBarra(); } else filaSucia = true; }
-      if (n.instalada && !n.act) { SON.descargaLista(); notificar(d.tipo === 'instalar' ? 'Instalado' : 'Actualizado', d.tipo === 'instalar' ? j.nombre : `${j.nombre} ${n.v}`, d.tipo === 'instalar' ? 'blanco' : 'verde', true); }
+      if (!d.java && n.instalada && !n.act) { SON.descargaLista(); notificar(d.tipo === 'instalar' ? 'Instalado' : 'Actualizado', d.tipo === 'instalar' ? j.nombre : `${j.nombre} ${n.v}`, d.tipo === 'instalar' ? 'blanco' : 'verde', true); }
     }
     refrescarEstados(); if (estado.panel === 'ajustes') pintarAjustes();
   };
