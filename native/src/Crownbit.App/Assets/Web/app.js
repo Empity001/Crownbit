@@ -1939,7 +1939,7 @@ const HOJAS = {
         ponerAlCerrar(k === 'preguntar' ? null : k); SON.ok(); pintarAjustes();
       }))] : []),
       NOTAS.length ? h('div', { class: 'ajuste alto parche' }, h('span', { class: 'rot' }, `Último parche · ${tituloNota(NOTAS[0])}`), h('span', { class: 'des' }, NOTAS[0].f),
-        h('ul', { class: 'notas' }, NOTAS[0].l.map(x => h('li', {}, x))), NOTAS.length > 1 && h('div', {}, boton({ id: 'b-notas', onclick: notasAnteriores }, 'Ver notas anteriores')))
+        h('ul', { class: 'notas' }, NOTAS[0].l.map(itemNota)), NOTAS.length > 1 && h('div', {}, boton({ id: 'b-notas', onclick: notasAnteriores }, 'Ver notas anteriores')))
         : ajuste('Notas de la versión', 'Se muestran cuando haya internet'),
       ...(REAL ? [ajuste('Informe de errores', 'Junta los registros en un solo archivo. No se envía nada.', boton({ onclick: () => nativo({ t: 'informe', como: 'guardar' }) }, 'Guardar informe'))] : []),
       carpeta('Carpeta de juego e instancias', window.__cb?.carpetas?.instancias || '%APPDATA%\\.crownbit\\instances'),
@@ -2053,12 +2053,14 @@ function pedirJava(j) {
   abrirDialogo(`Falta Java ${v}`, texto, cuadros, botones);
   gestoCursor('c-alerta', 900); /* sorpresa breve: «Falta Java 17»; luego vuelve al cursor normal / apuntando */
 }
+/* un renglón suelto es una viñeta; {c, x} es un apartado ('tit') o un aviso ('txt') */
+function itemNota(x) { return typeof x === 'string' ? h('li', {}, x) : h('li', { class: x.c }, x.x); }
 const tituloNota = n => n.t ? `${n.v} · ${n.t}` : n.v;
 function notasAnteriores() {
   SON.abrir();
   dialogoNuevo('Notas anteriores',
     !REAL && h('p', { class: 'mono tenue' }, 'Simulación: en Crownbit se abre la página en el navegador.'),
-    h('div', { class: 'pagina-notas' }, NOTAS.slice(1, 6).map(n => h('div', {}, h('h3', {}, tituloNota(n)), h('time', { class: 'mono tenue' }, n.f), h('ul', { class: 'notas' }, n.l.map(x => h('li', {}, x)))))),
+    h('div', { class: 'pagina-notas' }, NOTAS.slice(1, 6).map(n => h('div', {}, h('h3', {}, tituloNota(n)), h('time', { class: 'mono tenue' }, n.f), h('ul', { class: 'notas' }, n.l.map(itemNota))))),
     h('div', { class: 'dialogo-botones' }, boton({ onclick: () => cerrarDialogo() }, 'Cerrar la página')));
 }
 

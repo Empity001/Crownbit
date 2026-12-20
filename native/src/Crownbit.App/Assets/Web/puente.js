@@ -168,7 +168,13 @@ if (window.__cb) {
     let l = String(texto || '').split(/\r?\n/);
     const i = l.findIndex(x => /^\W*qu[eé] cambia/i.test(x));
     if (i >= 0) l = l.slice(i + 1);
-    return l.map(x => x.replace(/^\s*(#{1,6}|[-*•+]|\d+[.)])\s*/, '').replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').trim()).filter(Boolean);
+    return l.map(cruda => {
+      const marca = cruda.match(/^\s*(#{1,6}|[-*•+]|\d+[.)])\s+/);
+      const x = cruda.slice(marca ? marca[0].length : 0).replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').trim();
+      if (!x || /^(crownbit\s+)?v?\d+(\.\d+)+$/i.test(x)) return null; /* la versión ya es el título */
+      if (marca && marca[1][0] !== '#') return x;
+      return { c: marca || !/[.!?…]$/.test(x) ? 'tit' : 'txt', x };
+    }).filter(Boolean);
   };
   const libre = () => !dialogo && !pantallaLauncher && !carga && !vistaDesc && !salida;
   const novedadesDeVersion = () => {
@@ -178,7 +184,7 @@ if (window.__cb) {
     const nuevo = !vista && !RECIENTES.length && !guardado.favs.length; /* primer uso: no hay «nuevo» */
     if (!nuevo) {
       if (!libre()) { setTimeout(novedadesDeVersion, 3000); return; }
-      dialogoNuevo(`Nuevo en Crownbit ${n.v}`, h('ul', { class: 'notas' }, n.l.map(x => h('li', {}, x))),
+      dialogoNuevo(`Nuevo en Crownbit ${n.v}`, h('ul', { class: 'notas' }, n.l.map(itemNota)),
         h('div', { class: 'dialogo-botones' }, boton({ class: 'primario', onclick: () => cerrarDialogo() }, 'Entendido')));
     }
     try { localStorage.setItem(CLAVE_VISTA, n.v); } catch (e) { /* sin almacenamiento */ }
