@@ -556,3 +556,14 @@ body.real.cerrada #escenario,body.real.cerrada #entrada{visibility:hidden}
 .visor-foto{flex:1;min-height:0;display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr);align-items:center;gap:24px}
 .visor-foto img{justify-self:center;width:100%;height:100%;min-height:0;object-fit:contain;pointer-events:none}
 .visor-botones{display:flex;justify-content:center;flex-wrap:wrap;gap:12px}
+
+/* ---------- degradados tramados (tramado.js); sin él quedan los suaves ---------- */
+.arte.lisa{background:linear-gradient(180deg,var(--c0),var(--c1) 45%,var(--c2))}
+.trama .arte.lisa{background:paint(trama)}
+.trama .vidrio::after,.trama .cara::after{--t-g:#F7F3F547 0,#F7F3F500 1;background:paint(trama)}
+.trama .vidrio{--t-g:#F7F3F51A 0,#F7F3F508 1;background:paint(trama),rgba(30,26,34,.72)}
+.trama .tarjeta,.trama .campo{--t-g:#F7F3F51A 0,#F7F3F508 1;background:paint(trama),var(--sup)}
+.trama .menu>.vidrio{background:paint(trama),rgba(30,26,34,.9)}
+.trama #fondo .capa.gris,.trama .velo-fondo.gris{inset:0;background:paint(trama-fondo)}
+.trama #fondo .capa.gris{--t-velo:1}
+.trama #fondo:has(>.capa.gris:last-child)::after{display:none}

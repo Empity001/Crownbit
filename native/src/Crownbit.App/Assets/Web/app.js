@@ -485,7 +485,9 @@ function bannerCarga(j, nombre) {
 function respaldo(j) {
   const pal = PALETAS[j.pal];
   const d = h('div', { class: 'arte' }, h('img', { class: 'emblema' + (j.emb ? '' : ' corona'), src: j.emb ? ruta(j.emb) : CORONA, alt: '' }));
-  d.style.background = `linear-gradient(180deg,${pal[0]},${pal[1]} 45%,${pal[2]})`;
+  d.classList.add('lisa');
+  d.style.setProperty('--t-g', `${pal[0]} 0, ${pal[1]} .45, ${pal[2]} 1`);
+  pal.slice(0, 3).forEach((c, i) => d.style.setProperty('--c' + i, c));
   return d;
 }
 /* ancho: ancho en px del hueco, para escalar el lienzo por un entero */
@@ -3398,3 +3400,6 @@ Promise.all([...emblemas.map(cargar), document.fonts.load('96px "Jersey 10"').ca
 
 
 
+
+/* degradados en bandas con tramado; si el worklet no carga, quedan los suaves */
+CSS.paintWorklet?.addModule('tramado.js').then(() => document.documentElement.classList.add('trama'));
