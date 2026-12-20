@@ -719,10 +719,6 @@ public sealed class Launcher : IAsyncDisposable
     public Task<ReportResult> BuildReportAsync(string? serverId = null, bool forSupport = false) =>
         Client.CallAsync<ReportResult>("report.build", new { serverId, forSupport }, TimeSpan.FromSeconds(30));
 
-    /// <summary>"Enviar a soporte para revisión": only when the player asks, and exactly the text they were shown (plus their note).</summary>
-    public async Task SendReportAsync(string text, string? code, string? note) =>
-        await Client.CallAsync("report.send", new { text, code, note }, TimeSpan.FromSeconds(45));
-
     /// <summary>Raised when an update, a restore or a check-and-repair finishes.</summary>
     public event Action<GameDone>? GameDone;
     private bool _repairAsked;

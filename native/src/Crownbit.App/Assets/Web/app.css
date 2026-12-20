@@ -1,3 +1,7 @@
+/* las fuentes van dentro de la app: sin internet se ve igual */
+@font-face{font-family:Geist;src:url(fonts/Geist-Variable.ttf);font-weight:100 900;font-display:swap}
+@font-face{font-family:"Geist Mono";src:url(fonts/GeistMono.woff2);font-display:swap}
+@font-face{font-family:"Jersey 10";src:url(fonts/Jersey10-Regular.ttf);font-display:swap}
 :root{
   --negro:#141116;--sup:#1E1A22;--sup2:#29232E;--rosa:#D63D9E;--rosa-luz:#F07CC4;--rosa-hondo:#8E2468;
   --blanco:#F7F3F5;--txt2:rgba(247,243,245,.64);--txt3:rgba(247,243,245,.32);--aviso:#F2B33D;--error:#E5484D;--sombra:rgba(10,8,11,.6);

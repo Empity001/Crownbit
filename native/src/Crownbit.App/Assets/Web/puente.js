@@ -162,6 +162,34 @@ if (window.__cb) {
         boton({ class: 'primario', onclick: () => { cerrarDialogo(); enviar({ t: 'instalarJava' }); avisar(`Instalando Java ${n.major}…`); } }, 'Instalar Java'),
         boton({ onclick: () => { cerrarDialogo(); enviar({ t: 'noJava' }); } }, 'Ahora no')));
   };
+  /* notas de versión: las de GitHub. El cuerpo es lo que se escribió en «Qué cambia» del Publisher */
+  const lineas = texto => {
+    let l = String(texto || '').split(/\r?\n/);
+    const i = l.findIndex(x => /^\W*qu[eé] cambia/i.test(x));
+    if (i >= 0) l = l.slice(i + 1);
+    return l.map(x => x.replace(/^\s*(#{1,6}|[-*•+]|\d+[.)])\s*/, '').replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').trim()).filter(Boolean);
+  };
+  const libre = () => !dialogo && !pantallaLauncher && !carga && !vistaDesc && !salida;
+  const novedadesDeVersion = () => {
+    const n = NOTAS.find(x => x.v === LAUNCHER.v), CLAVE_VISTA = 'crownbit.vista';
+    let vista = null; try { vista = localStorage.getItem(CLAVE_VISTA); } catch (e) { return; }
+    if (!n || vista === n.v) return;
+    const nuevo = !vista && !RECIENTES.length && !guardado.favs.length; /* primer uso: no hay «nuevo» */
+    if (!nuevo) {
+      if (!libre()) { setTimeout(novedadesDeVersion, 3000); return; }
+      dialogoNuevo(`Nuevo en Crownbit ${n.v}`, h('ul', { class: 'notas' }, n.l.map(x => h('li', {}, x))),
+        h('div', { class: 'dialogo-botones' }, boton({ class: 'primario', onclick: () => cerrarDialogo() }, 'Entendido')));
+    }
+    try { localStorage.setItem(CLAVE_VISTA, n.v); } catch (e) { /* sin almacenamiento */ }
+  };
+  window.cbNotas = d => {
+    NOTAS.splice(0, NOTAS.length, ...d.map(e => {
+      const v = String(e.version).replace(/^v/, ''), t = String(e.name || '').replace(/^v/, '');
+      return { v, t: t === v ? '' : t, f: e.date ? fmtFecha(e.date.slice(0, 10)) : '', l: lineas(e.body) };
+    }));
+    if (estado.panel === 'ajustes') pintarAjustes();
+    setTimeout(novedadesDeVersion, 2500);
+  };
   window.cbMods = d => { modsReales[d.id] = d; if (estado.panel === 'ajustes' && estado.pestAjustes === 'mods') pintarAjustes(); };
 
   /* cuentas: cambiar, añadir y cerrar sesión pasan por la app */
@@ -284,11 +312,12 @@ window.cbMandoSteam = d => { window.__famSteam = d && d.fam; };
   window.cbFallo = d => {
     cerrarDialogo();
     dialogoNuevo('Minecraft se cerró con un error',
-      h('p', {}, 'Puedes enviar este reporte a soporte. Esto es todo lo que se enviaría:'),
+      h('p', {}, 'Este es el informe. No se envía a ningún lado: cópialo o guárdalo para pasarlo tú.'),
       h('pre', { style: 'max-height:40vh;overflow:auto;white-space:pre-wrap;font-size:12px;user-select:text' }, d.texto),
       h('div', { class: 'dialogo-botones' },
-        boton({ class: 'primario', onclick: () => { cerrarDialogo(); nativo({ t: 'reporte' }); } }, 'Enviar a soporte'),
-        boton({ onclick: () => cerrarDialogo() }, 'No enviar')));
+        boton({ class: 'primario', onclick: () => nativo({ t: 'informe', como: 'copiar' }) }, 'Copiar informe'),
+        boton({ onclick: () => nativo({ t: 'informe', como: 'guardar' }) }, 'Guardar informe'),
+        boton({ onclick: () => cerrarDialogo() }, 'Cerrar')));
   };
   window.dialogoSinConexion = () => {
     let nombre = '', piel = '';

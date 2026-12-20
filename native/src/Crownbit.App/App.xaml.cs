@@ -6,7 +6,10 @@ namespace Crownbit.App;
 public partial class App : Application
 {
     /// <summary>Same log as EmpiLauncher.App, so a crash is never silent.</summary>
-    public static string LogPath => Path.Combine(Services.Migracion.Nativo, "launcher.log");
+    public static string LogPath => Path.Combine(CarpetaPropia, "launcher.log");
+
+    /// <summary>Where the window keeps its log and web profile: a test run (EMPI_USER_DATA) stays inside its own folder.</summary>
+    public static string CarpetaPropia => Environment.GetEnvironmentVariable("EMPI_USER_DATA") is { Length: > 0 } prueba && prueba != "shared" ? prueba : Services.Migracion.Nativo;
 
     /// <summary>Version B (the prototype itself) by default; CROWNBIT_UI=a opens the native WPF screens (version A).</summary>
     private void AlArrancar(object sender, StartupEventArgs e)

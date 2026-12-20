@@ -2,6 +2,7 @@
 if (window.__cb) {
   const c = window.__cb;
   const pals = Object.keys(PALETAS);
+  NOTAS.splice(0); /* las notas de versión llegan de GitHub (cbNotas): nada escrito a mano */
   JUEGOS.splice(0, JUEGOS.length, ...c.juegos.map((j, i) => ({
     id: j.id, nombre: j.nombre, real: null, icono: j.icono, banner: j.banner, fondo: j.fondo, pal: pals[i % pals.length], emb: null, desc: j.desc || '', versiones: j.versiones /* mb, ruta y capturas vienen de la app */
   })));

@@ -17,7 +17,7 @@ internal sealed class WebShell : Window
     {
         CreationProperties = new CoreWebView2CreationProperties
         {
-            UserDataFolder = Path.Combine(Services.Migracion.Nativo, "web"),
+            UserDataFolder = Path.Combine(App.CarpetaPropia, "web"),
             AdditionalBrowserArguments = "--autoplay-policy=no-user-gesture-required",
         },
     };
@@ -112,6 +112,13 @@ internal sealed class WebShell : Window
         Closed += (_, _) => { reloj.Stop(); _steam.Dispose(); };
     }
 
+    /// <summary>Release notes as published on GitHub. Without a network there are none to show, and none are made up.</summary>
+    private async Task NotasAsync()
+    {
+        var c = await L.ChangelogAsync();
+        if (c.Entries.Count > 0) Js("cbNotas", c.Entries.Select(e => new { version = e.Version, name = e.Name, date = e.Date, body = e.Body }));
+    }
+
     private async Task BuscarAlArrancarAsync()
     {
         if (_yaBuscada || Environment.GetEnvironmentVariable("CROWNBIT_DEMO") == "1") return;
@@ -145,7 +152,7 @@ internal sealed class WebShell : Window
 
     private async Task FalloAsync()
     {
-        var r = await L.BuildReportAsync(L.SelectedId, forSupport: true);
+        var r = await L.BuildReportAsync(L.SelectedId);
         _reporte = new(r.Text, r.Code);
         Show(); Activate();
         Js("cbFallo", new { texto = r.Text });
@@ -391,7 +398,7 @@ internal sealed class WebShell : Window
                 var primera = !_paginaLista;
                 _paginaLista = true; Mostrar(); Js("cbArranque", true);   // the startup sound, now that the window is visible
                 if (primera && L.Game.Running) Js("cbYaAbierto", true);
-                if (primera) { _ = Intentar(BuscarAlArrancarAsync); _ = Intentar(CarasAsync); ConectarSteam(); }
+                if (primera) { _ = Intentar(NotasAsync); _ = Intentar(BuscarAlArrancarAsync); _ = Intentar(CarasAsync); ConectarSteam(); }
                 break;
             case "cerrar": await CerrarAsync(S("modo")); break;
             case "preguntando": _pidioCerrar = 0; break;   // the page is asking the player: not stuck
@@ -422,11 +429,14 @@ internal sealed class WebShell : Window
                 break;
             }
             case "leido": await L.MarkNoticeAsync(S("id"), "closed"); break;
-            case "reporte":
+            case "informe":   // nothing is ever sent: the player copies it or saves it to a file
             {
-                if (_reporte is not { } r) break;
-                try { await L.SendReportAsync(r.Texto, r.Codigo, null); Avisar("Reporte enviado. ¡Gracias!"); }
-                catch (Exception ex) { App.Log("reporte", ex); Clipboard.SetText(r.Texto); Avisar("No se pudo enviar. Copié el reporte para que lo mandes tú."); }
+                var texto = _reporte?.Texto is { } hecho && S("como") == "copiar" ? hecho : (await L.BuildReportAsync(L.SelectedId)).Text;
+                if (S("como") == "copiar") { Clipboard.SetText(texto); Avisar("Informe copiado."); break; }
+                var guardar = new Microsoft.Win32.SaveFileDialog { Filter = "Texto (*.txt)|*.txt", FileName = $"crownbit-informe-{DateTime.Now:yyyyMMdd-HHmm}.txt", Title = "Guardar informe" };
+                if (guardar.ShowDialog(this) != true) break;
+                await File.WriteAllTextAsync(guardar.FileName, texto);
+                Avisar("Informe guardado.");
                 break;
             }
             case "offline":
