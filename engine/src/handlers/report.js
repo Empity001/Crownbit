@@ -3,8 +3,6 @@
  *
  *   report.build     {serverId?, forSupport?} -> { text, code? }   the report, redacted (lib/report.js). Nothing is sent anywhere. With forSupport it names the
  *                                              player and carries a code to quote; still no token, session, e-mail or Windows user name.
- *   report.send      {text, code, note?}      -> { sent }   "Enviar a soporte": to the service the author set in avisos.json (lib/support.js), only when asked.
- *                                              Errors: no_support (nothing configured), too_soon (one every 30 s), send_failed (says why, in words)
  *   pack.uninstall.preview {id}               -> { installed, gameBytes, savesBytes, screenshotsBytes }   what "quitar de mi PC" would free
  *   pack.size        {id}               -> { installed, usedBytes, downloadBytes, neededBytes, freeBytes }   disk the modpack takes, and needs to be installed
  *   pack.uninstall   {id, includePersonal?}   -> { freedBytes }   deletes the modpack's game files; worlds and screenshots stay unless asked
@@ -62,6 +60,31 @@ function register(handlers, state) {
         if (game && (game.phase !== 'idle' || game.proc != null)) throw new EngineError('busy', 'Cierra Minecraft (o espera a que termine) antes de quitar un modpack.')
         if (game && game.serverId === id && game.phase !== 'idle') throw new EngineError('busy', 'Ese modpack está en uso ahorita.')
     }
+
+    handlers.set('report.build', async ({ serverId, forSupport = false } = {}) => {
+        const { ConfigManager, DistroAPI } = ensureCore(state)
+        const id = serverId || state.game?.serverId || ConfigManager.getSelectedServer()
+        let server = null
+        try { server = (await DistroAPI.getDistribution()).getServerById(id) } catch { /* the index could not be read: the report still works */ }
+        const account = offline.currentAccount(ConfigManager)
+        const code = forSupport ? supportLib.newCode() : null
+        const text = report.build({
+            appVersion: state.shim ? require('electron').app.getVersion() : null,
+            server, id, instanceDir: id ? path.join(ConfigManager.getInstanceDirectory(), id) : ConfigManager.getInstanceDirectory(),
+            // a modpack the launcher has not set up yet has no Java settings: the report still works, with blanks
+            settings: id ? { minRAM: safe(() => ConfigManager.getMinRAM(id)), maxRAM: safe(() => ConfigManager.getMaxRAM(id)), java: safe(() => ConfigManager.getJavaExecutable(id)), jvmOptions: safe(() => ConfigManager.getJVMOptions(id)) } : {},
+            exit: state.lastExit || null,
+            accountType: account ? account.type : null,
+            hide: account ? [account.displayName, account.username] : [],
+            support: forSupport ? {
+                code, player: account ? { name: account.displayName || account.username, uuid: account.uuid, type: account.type } : { name: null, uuid: null, type: null },
+                installed: id ? safe(() => JSON.parse(fs.readFileSync(path.join(ConfigManager.getInstanceDirectory(), id, PACK_STATE_DIRECTORY, 'pack-state.json'), 'utf8'))) : null,
+                language: safe(() => ConfigManager.getLanguage && ConfigManager.getLanguage()), performance: safe(() => ConfigManager.getPerformanceMode && ConfigManager.getPerformanceMode()),
+                engineMb: Math.round(process.memoryUsage().rss / 1048576)
+            } : null
+        })
+        return { text, code }
+    })
 
     handlers.set('pack.uninstall.preview', async ({ id } = {}) => {
         const dir = instanceDirOf(id)

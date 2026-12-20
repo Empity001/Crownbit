@@ -54,6 +54,12 @@ const engine = await startEngine({
     }
 })
 try {
+    const built = await engine.call('report.build', { serverId: ID })
+    const text = built.result?.text ?? ''
+    check('the report lists the mods, the crash report and the log', built.ok && /sodium-0.6.jar/.test(text) && /lithium.jar.disabled/.test(text) && /Exception ticking world/.test(text) && /Setting user/.test(text), built.error ? JSON.stringify(built.error) : '')
+    check('and hides the token, the player and the user name of this PC', built.ok && !text.includes(JWT) && !text.includes('Empi_Secret') && !text.includes(os.userInfo().username + '\\'))
+    check('it says the kind of account, never the name', /Tipo de cuenta: microsoft/.test(text))
+
     const preview = await engine.call('pack.uninstall.preview', { id: ID })
     check('the preview says what would be freed and what stays', preview.ok && preview.result.installed && preview.result.savesBytes === 5000 && preview.result.screenshotsBytes === 3000 && preview.result.gameBytes > 300, JSON.stringify(preview.result))
     const traversal = await engine.call('pack.uninstall', { id: '..\\..\\Windows' })
