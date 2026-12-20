@@ -23,7 +23,7 @@ internal sealed class WebShell : Window
     };
     private static Launcher L => Launcher.Instance;
     private TrayIcon? _bandeja;
-    private bool _paginaLista, _cerrar, _ocultoPorJuego, _ocupado, _corriendo;
+    private bool _paginaLista, _cerrar, _ocultoPorJuego, _ocupado, _corriendo, _lanzando, _pararAlLanzar;
     private long _pidioCerrar;
 
     public WebShell()
@@ -472,12 +472,18 @@ internal sealed class WebShell : Window
                         Avisar(acceso.Message ?? acceso.State switch { "upcoming" => "Este modpack todavía no se estrena.", "retired" => "Este modpack ya se retiró.", "maintenance" => "Está en mantenimiento.", _ => "Necesitas actualizar Crownbit." });
                         break;
                     }
+                    if (S("t") == "jugar") { _lanzando = true; _pararAlLanzar = false; }
                     await L.PrimaryActionAsync(S("t") == "instalar" ? "install" : "auto");
+                    // Cancelar pressed before the engine had the request (choosing the modpack takes a moment): stop what just started
+                    if (S("t") == "jugar" && _pararAlLanzar) await L.Client.CallAsync("game.stop");
                 }
                 // the page is showing its loading screen: if nothing started, it has to take it down
-                finally { if (S("t") == "jugar") await SiNoArrancoAsync(); }
+                finally { if (S("t") == "jugar") { _lanzando = false; await SiNoArrancoAsync(); } }
                 break;
-            case "parar": await L.Client.CallAsync("game.stop"); break;
+            case "parar":
+                if (_lanzando) _pararAlLanzar = true;
+                await L.Client.CallAsync("game.stop");
+                break;
             case "cancelar":
             {
                 var id = Conocido(S("id"));
