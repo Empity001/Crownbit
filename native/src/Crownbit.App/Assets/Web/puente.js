@@ -72,7 +72,7 @@ if (window.__cb) {
     if (d && d.estado === 'pausa') return; /* un último aviso de la que se acaba de pausar */
     if (!d) {
       if (g.fase === 'launching' && v.instalada && !v.act) { if (g.texto) avisar(g.texto); return; }
-      d = descarga(j, v, 'activa');
+      d = descarga(j, v, 'activa'); d.java = g.modo === 'java';
       DESCS.push(d); refrescarEstados(); abrirVistaDesc(d, rectJugar());
     }
     d.p = Math.min(1, Math.max(0, g.pct / 100));
@@ -104,6 +104,8 @@ if (window.__cb) {
       if (!d) DESCS.push(descarga(j, v, 'pausa')); else if (d.estado !== 'pausa') { d.estado = 'pausa'; estadoPausa(d); }
     } else if (d) {
       quitarDesc(d);
+      /* lo instaló a propósito: entra en su fila (si no estaba) */
+      if (!d.java && d.tipo === 'instalar' && n.instalada && !RECIENTES.includes(j.id)) { RECIENTES.unshift(j.id); guardar(); if (!estado.panel) { pintarFila(); actualizarBarra(); } else filaSucia = true; }
       if (n.instalada && !n.act) { SON.descargaLista(); notificar(d.tipo === 'instalar' ? 'Instalado' : 'Actualizado', d.tipo === 'instalar' ? j.nombre : `${j.nombre} ${n.v}`, d.tipo === 'instalar' ? 'blanco' : 'verde', true); }
     }
     refrescarEstados(); if (estado.panel === 'ajustes') pintarAjustes();
@@ -113,7 +115,48 @@ if (window.__cb) {
   window.cbJava = d => {
     const [j] = buscarVersion(d.id); if (!j) return;
     const c = cfg(j.id); c.cargado = d.id; c.memoria = d.max; c.args = d.args; c.auto = d.auto;
+    j.java = d.major; c.java = d.ruta ? 'Personalizado: ' + d.ruta.split(/[\\/]/).slice(-3).join('\\') : `Java ${d.major} (recomendado)`;
     if (estado.panel === 'ajustes' && estado.pestAjustes === 'java') pintarAjustes();
+  };
+  /* la ficha: datos reales, que la app junta al abrirla */
+  const fichas = {};
+  const haceCuanto = iso => {
+    if (!iso) return 'Sin jugar';
+    const [a, m, d] = iso.split('-').map(Number), hoy = new Date();
+    const n = Math.round((new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()) - new Date(a, m - 1, d)) / 864e5);
+    return n <= 0 ? 'Hoy' : n === 1 ? 'Ayer' : n < 30 ? `Hace ${n} días` : fmtFecha(iso);
+  };
+  const jugadoEn = s => s == null ? '—' : s < 60 ? '0 min' : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min`;
+  datosDe = (j, pedir) => {
+    const v = version(j), f = fichas[v.id];
+    if (pedir || !f) enviar({ t: 'ficha', id: v.id });
+    const x = (hay, texto) => !f ? '…' : hay ? texto() : '—';
+    return [
+      ['Última partida', x(f && f.segundos != null, () => f.ultima ? haceCuanto(f.ultima) : f.segundos ? 'Hace más de 2 meses' : 'Sin jugar')],
+      ['Tiempo jugado', x(true, () => jugadoEn(f.segundos))],
+      ['Ocupa en disco', x(f && f.disco != null, () => !v.instalada ? 'No instalado' : fmtMB(Math.round(f.disco / 1048576)))],
+      ['Mods opcionales', x(f && f.mods, () => f.mods.total ? `${f.mods.activos} de ${f.mods.total}` : 'Ninguno')],
+      ['Memoria', x(f && f.memoria, () => f.memoria.toLocaleString('es-ES') + ' GB')],
+      ['Minecraft', x(f && f.mc, () => f.mc)],
+      ['Java', x(f && f.java, () => f.java.ok ? String(f.java.major) : f.java.auto ? `${f.java.major} (se instala solo)` : `Falta ${f.java.major}`)]
+    ];
+  };
+  window.cbFicha = d => {
+    fichas[d.id] = d;
+    const j = estado.detalle && juego(estado.foco);
+    if (j && version(j).id === d.id) pintarDetalle(false);
+  };
+
+  /* falta Java: el diálogo de Crownbit, no uno de Windows */
+  window.cbPideJava = n => {
+    if (dialogo) return;
+    const [j] = buscarVersion(n.id);
+    SON.error();
+    dialogoNuevo(`Falta Java ${n.major}`,
+      h('p', {}, `${j ? j.nombre : 'Este modpack'} necesita Java ${n.major} y no está en este equipo.`),
+      h('div', { class: 'dialogo-botones' },
+        boton({ class: 'primario', onclick: () => { cerrarDialogo(); enviar({ t: 'instalarJava' }); avisar(`Instalando Java ${n.major}…`); } }, 'Instalar Java'),
+        boton({ onclick: () => { cerrarDialogo(); enviar({ t: 'noJava' }); } }, 'Ahora no')));
   };
   window.cbMods = d => { modsReales[d.id] = d; if (estado.panel === 'ajustes' && estado.pestAjustes === 'mods') pintarAjustes(); };
 

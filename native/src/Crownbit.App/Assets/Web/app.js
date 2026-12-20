@@ -458,9 +458,23 @@ function generar(j) {
   return c;
 }
 
+/* el dibujo de un modpack fuera de su tarjeta: su icono; sin icono, la corona de Crownbit (nunca un emblema de ejemplo) */
+const emblemaDe = j => j.icono || (j.real ? 'assets/' + j.real : j.emb ? ruta(j.emb) : CORONA);
+function imagenDe(j) {
+  const img = h('img', { class: emblemaDe(j) === CORONA ? 'corona' : null, src: emblemaDe(j), alt: '' });
+  img.onerror = () => { img.onerror = null; img.className = 'corona'; img.src = CORONA; };
+  return img;
+}
+/* banner del modpack en lugar de su nombre; si no carga, queda el nombre */
+function bannerCarga(j, nombre) {
+  if (!j.banner) return null;
+  const img = h('img', { class: 'banner-carga', src: /^(https?|data|file):/.test(j.banner) ? j.banner : 'assets/' + j.banner, alt: j.nombre });
+  img.onerror = () => img.replaceWith(nombre);
+  return img;
+}
 function respaldo(j) {
   const pal = PALETAS[j.pal];
-  const d = h('div', { class: 'arte' }, h('img', { class: 'emblema', src: ruta(j.emb), alt: '' }));
+  const d = h('div', { class: 'arte' }, h('img', { class: 'emblema' + (j.emb ? '' : ' corona'), src: j.emb ? ruta(j.emb) : CORONA, alt: '' }));
   d.style.background = `linear-gradient(180deg,${pal[0]},${pal[1]} 45%,${pal[2]})`;
   return d;
 }
@@ -541,7 +555,7 @@ const actual = () => {
   return estado.foco === MAS ? null : juego(estado.foco);
 };
 const javaDe = j => j.java || 21;
-const javaHay = j => cfg(j.id).java.startsWith('Personalizado') || guardado.java.includes(javaDe(j));
+const javaHay = j => REAL || cfg(j.id).java.startsWith('Personalizado') || guardado.java.includes(javaDe(j));
 const ajustesDe = {};
 function cfg(id) {
   return ajustesDe[id] || (ajustesDe[id] = {
@@ -972,11 +986,8 @@ function pintarDetalle(animar) {
   });
   const nov = novedadesDe(j), car = nov.length ? carrusel(nov, VERTICAL ? { w: g.panel.w - 80, h: 280, mini: true } : COMPACTO ? { w: 340, h: 264, mini: true } : { w: 560, h: 340, mini: true }) : null;
   d._carrusel = car;
-  const c = cfg(j.id), dato = (t, v) => h('div', {}, h('dt', {}, t), h('dd', {}, v));
-  const uso = usoDe(j);
-  const datos = h('dl', { class: 'datos' },
-    dato('Última partida', uso.ultima), dato('Tiempo jugado', uso.horas), dato('Ocupa en disco', uso.disco),
-    dato('Mods opcionales', `${Object.values(c.mods).filter(Boolean).length} de ${MODS.length}`), dato('Memoria recomendada', c.memoria.toLocaleString('es-ES') + ' GB'), dato('Minecraft', ['1.21.1', '1.20.1', '1.20.4', '1.19.2'][semilla(j.id) % 4]), dato('Java', !javaHay(j) ? `Falta ${javaDe(j)}` : c.java.replace(' (recomendado)', '').replace(/^Personalizado.*/, 'Propio')));
+  const dato = (t, v) => h('div', {}, h('dt', {}, t), h('dd', {}, v));
+  const datos = h('dl', { class: 'datos' }, datosDe(j, animar).map(([t, v]) => dato(t, v)));
   const accion = (icono, texto, fn) => boton({ onclick: fn }, ico(icono, 'ico2'), texto);
   const acciones = h('div', { class: 'acciones' },
     accion('ui/controles', 'Ajustes', () => irAAjustes(j.id, 'juego')),
@@ -994,6 +1005,13 @@ function pintarDetalle(animar) {
     anim(panel, [{ clipPath: 'inset(0 0 0 100%)' }, { clipPath: 'inset(0 0 -8px 0)' }], { duration: 280, delay: 60, easing: E.cajon, fill: 'backwards' });
     filas.forEach((f, i) => anim(f, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 200, delay: 90 + i * 30, easing: E.llega, fill: 'backwards' }));
   }
+}
+/* los datos de la ficha (de ejemplo; en la app, puente.js los cambia por los reales) */
+function datosDe(j) {
+  const c = cfg(j.id), uso = usoDe(j);
+  return [['Última partida', uso.ultima], ['Tiempo jugado', uso.horas], ['Ocupa en disco', uso.disco],
+    ['Mods opcionales', `${Object.values(c.mods).filter(Boolean).length} de ${MODS.length}`], ['Memoria recomendada', c.memoria.toLocaleString('es-ES') + ' GB'],
+    ['Minecraft', ['1.21.1', '1.20.1', '1.20.4', '1.19.2'][semilla(j.id) % 4]], ['Java', !javaHay(j) ? `Falta ${javaDe(j)}` : c.java.replace(' (recomendado)', '').replace(/^Personalizado.*/, 'Propio')]];
 }
 function cerrarDetalle() {
   if (!estado.detalle) return;
@@ -1835,10 +1853,10 @@ const HOJAS = {
     fileJ.addEventListener('change', () => { if (fileJ.files[0]) { c.java = 'Personalizado: ' + fileJ.files[0].name; pintarAjustes(); } });
     return [
       ajuste('Memoria máxima', 'De 1 a 16 GB', h('div', { class: 'memoria' }, barraMem, valor)),
-      ajuste('Versión de Java', null, desplegable(c.java, [`Java ${javaDe(j)} (recomendado)`, 'Buscar…'], 'Versión de Java', o => { if (o === 'Buscar…') { if (MANDO.modo === 'mando') MANDO.elegirJava(fileJ); else fileJ.click(); } else { c.java = o; SON.ok(); pintarAjustes(); } }), fileJ),
+      ajuste('Versión de Java', null, desplegable(c.java, [`Java ${javaDe(j)} (recomendado)`, 'Buscar…'], 'Versión de Java', o => { if (o === 'Buscar…') { if (REAL) nativo({ t: 'elegirJava', id: vid }); else if (MANDO.modo === 'mando') MANDO.elegirJava(fileJ); else fileJ.click(); } else { c.java = o; SON.ok(); if (REAL) nativo({ t: 'javaAuto', id: vid }); pintarAjustes(); } }), fileJ),
       ajuste('Instalar Java automáticamente', 'Descarga la versión que pida el modpack', interruptor(c.auto, 'Instalar Java automáticamente', v => { c.auto = v; if (REAL) nativo({ t: 'autojava', v }); })),
       h('div', { class: 'ajuste alto' }, h('span', { class: 'rot' }, 'Argumentos'), esc(h('div', { class: 'area foco' }, args))),
-      h('div', { class: 'ajuste alto' }, h('span', { class: 'rot' }, 'Variables de entorno'),
+      !REAL && h('div', { class: 'ajuste alto' }, h('span', { class: 'rot' }, 'Variables de entorno'),
         c.env.map((par, i) => h('div', { class: 'env' },
           entradaTexto(`${par[0]}${par[0] || par[1] ? '=' : ''}${par[1]}`, `Variable ${i + 1}, formato CLAVE=valor`, v => { const k = v.indexOf('='); par[0] = k < 0 ? v : v.slice(0, k); par[1] = k < 0 ? '' : v.slice(k + 1); }, '', { placeholder: 'CLAVE=valor' }),
           boton({ class: 'flecha', 'aria-label': 'Quitar variable ' + (i + 1), onclick: () => { c.env.splice(i, 1); pintarAjustes(); } }, ico('ui/cerrar', 'ico2')))),
@@ -2056,10 +2074,10 @@ function lanzar(id, { deshacerDetalle, sinCrecer, desde } = {}) {
   const url = fondoDe(j);
   const velo = h('div', { class: 'velo' }, h('div', { class: 'velo-fondo' + (url ? '' : ' gris') }));
   if (url) velo.firstChild.style.backgroundImage = `url(${JSON.stringify(url)})`;
-  const marca = logo(j, VERTICAL ? 128 : COMPACTO ? 72 : 104);
   const nombre = h('h2', {}, j.nombre);
+  const marca = bannerCarga(j, nombre) || logo(j, VERTICAL ? 128 : COMPACTO ? 72 : 104);
   const detalle = h('div', { class: 'mono tenue' }, j.versiones.length > 1 ? `${v.nombre} · ${v.v}` : v.v);
-  const centro = h('div', { class: 'centro-carga' }, h('img', { src: j.real ? 'assets/' + j.real : ruta(j.emb), alt: '' }), marca || nombre, detalle);
+  const centro = h('div', { class: 'centro-carga' }, imagenDe(j), marca || nombre, detalle);
   const pct = h('div', { class: 'pct' }, '0 %');
   const paso = h('div', { class: 'paso', 'aria-live': 'polite' }, 'Comprobando archivos');
   const avance = h('div', { class: 'avance' }, pct, paso);
@@ -2470,7 +2488,7 @@ function vistaFallo(d) {
 function vistaRestaurar(v) {
   const d = v.d, j = juego(d.id);
   v.borde.classList.remove('fallo'); v.pct.classList.remove('tenue');
-  const img = h('img', { src: j.real ? 'assets/' + j.real : ruta(j.emb), alt: '' }); v.img.replaceWith(img); v.img = img;
+  const img = imagenDe(j); v.img.replaceWith(img); v.img = img;
   v.estadoT.textContent = d.tipo === 'actualizar' ? 'Actualizando' : 'Instalando'; v.estadoT.hidden = false; v.sub.hidden = false;
   if (v.cuerpo) { v.cuerpo.remove(); v.cuerpo = null; }
   if (v.fila) { v.fila.remove(); v.fila = null; }
@@ -2559,10 +2577,10 @@ function abrirVistaDesc(d, desde) {
   const velo = h('div', { class: 'velo' }, h('div', { class: 'velo-fondo' + (url ? '' : ' gris') }));
   if (url) velo.firstChild.style.backgroundImage = `url(${JSON.stringify(url)})`;
   const marca = logo(j, VERTICAL ? 128 : COMPACTO ? 72 : 104);
-  const img = h('img', { src: j.real ? 'assets/' + j.real : ruta(j.emb), alt: '' });
+  const img = imagenDe(j);
   const estadoT = h('p', { class: 'desc-estado' }, d.tipo === 'actualizar' ? 'Actualizando' : 'Instalando');
   const sub = h('p', { class: 'mono tenue' }, d.tipo === 'actualizar' ? `${d.desde} → ${d.hasta}` : d.mb ? `${d.hasta} · ${fmtMB(d.mb)}` : d.hasta);
-  const centro = h('div', { class: 'centro-carga cdesc' }, img, marca || h('h2', {}, j.nombre), estadoT, sub);
+  const centro = h('div', { class: 'centro-carga cdesc' }, img, bannerCarga(j, h('h2', {}, j.nombre)) || marca || h('h2', {}, j.nombre), estadoT, sub);
   const pct = h('div', { class: 'pct' }, '0 %'), paso = h('div', { class: 'paso', 'aria-live': 'polite' }, 'Comprobando espacio');
   const avance = h('div', { class: 'avance' }, pct, paso);
   const salio = performance.now(), guardia = e => e.detail > 1 || (e.detail && performance.now() - salio < 600);
@@ -3233,7 +3251,7 @@ function entrada(rapida) {
   animEntrada.push(s.animate([{ opacity: 1 }, { opacity: 1, offset: .75 }, { opacity: 0 }], { duration: LINEA + 60 + MOSAICO * .6, easing: 'ease' }));
 }
 
-const emblemas = [...new Set(JUEGOS.map(j => j.emb))];
+const emblemas = [...new Set(JUEGOS.map(j => j.emb).filter(Boolean))];
 Promise.all([...emblemas.map(cargar), document.fonts.load('96px "Jersey 10"').catch(() => {})]).then(() => {
   cursores(); medir(); estado.foco = focoInicial(); pintarVentana(); if (!REAL) pintarSim(); redibujar(); entrada();
   if (/rapido/.test(location.search)) terminarEntrada(); /* para capturas automáticas: salta la animación de apertura */

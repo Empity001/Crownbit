@@ -266,6 +266,9 @@ html.pulsando, html.pulsando * { cursor: var(--cursor-agarrar) !important }
 .compacto #descarga .desc-izq { left: 40px; bottom: 32px }
 #descarga .desc-botones { position: absolute; left: 0; right: 0; display: flex; justify-content: center; gap: 12px }
 .h2-lanz, .centro-carga h2.lanz { font: 600 40px/1.1 var(--f-txt) }
+.centro-carga img.banner-carga { width: auto; height: auto; max-width: min(640px, 80%); max-height: 180px; object-fit: contain }
+.compacto .centro-carga img.banner-carga { max-height: 120px }
+.arte > .emblema.corona { width: 96px; height: 96px }
 .compacto .centro-carga h2.lanz { font-size: 32px }
 .centro-carga h2.lanz-ob { font: 600 32px/1.2 var(--f-txt) }
 .compacto .centro-carga h2.lanz-ob { font-size: 26px }

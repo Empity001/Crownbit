@@ -20,7 +20,7 @@
  *   distro.refreshed { ...distribution }                   the index was re-read during a launch
  *
  * Requests: game.cancel { serverId? } -> { cancelled }; game.pause -> { paused }; game.resume { serverId? } -> like game.start
- * Requests: stats.playtime { serverId? } -> { days: [{ date, weekday, seconds }] (the last 7, oldest first), totalSeconds, playing }
+ * Requests: stats.playtime { serverId?, days? } -> { days: [{ date, weekday, seconds }] (the last 7 unless `days` says otherwise, oldest first), totalSeconds, playing }
  */
 const path = require('path')
 const childProcess = require('child_process')
@@ -846,7 +846,7 @@ function register(handlers, state) {
         try { paused = pending().list().filter((j) => j.serverId !== game.op?.serverId).map((j) => ({ serverId: j.serverId, mode: j.mode, installing: j.fresh })) } catch (err) { log().warn('Unable to list paused downloads.', err) }
         return { phase: game.phase, mode: game.mode, serverId: game.serverId, pid: game.proc?.pid ?? null, pendingJava: game.pendingJava, paused }
     })
-    handlers.set('stats.playtime', async ({ serverId } = {}) => playtime.summary(typeof serverId === 'string' && serverId ? serverId : null, 7))
+    handlers.set('stats.playtime', async ({ serverId, days } = {}) => playtime.summary(typeof serverId === 'string' && serverId ? serverId : null, Math.min(366, Math.max(1, Number(days) || 7))))
 
     handlers.set('pack.status', async ({ id } = {}) => {
         const server = id ? (await core().DistroAPI.getDistribution()).getServerById(id) : (await currentServer()).server

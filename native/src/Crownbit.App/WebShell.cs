@@ -70,10 +70,7 @@ internal sealed class WebShell : Window
             L.Failure += f => Avisar($"{f.Title}: {f.Message}");
             L.GameChanged += AlCambiarJuego;
             L.Changed += () => { Js("cbCuentas", Cuentas()); _ = Intentar(CarasAsync); };
-            L.JavaNeeded += async _ =>
-            {
-                if (MessageBox.Show(this, "Este modpack necesita Java. ¿Lo instalo?", "Crownbit", MessageBoxButton.YesNo) == MessageBoxResult.Yes) await L.InstallJavaAsync();
-            };
+            L.JavaNeeded += n => { if (!IsVisible) VolverDeBandeja(); Js("cbPideJava", new { id = n.ServerId, major = n.SuggestedMajor }); };
         }
         // if the page never reports (demo mode, a script error) the window still shows up
         core.NavigationCompleted += async (_, e) =>
@@ -288,7 +285,7 @@ internal sealed class WebShell : Window
 
     private void EnviarJuego() => Js("cbJuego", new
     {
-        fase = L.Game.Phase, busy = L.Game.Busy, corriendo = L.Game.Running, pct = L.Game.Percent, texto = L.Game.Text,
+        modo = L.Game.Mode, fase = L.Game.Phase, busy = L.Game.Busy, corriendo = L.Game.Running, pct = L.Game.Percent, texto = L.Game.Text,
         rec = L.Game.Received, total = L.Game.Total, bps = L.Game.BytesPerSecond, id = L.SelectedId,
     });
 
@@ -485,6 +482,16 @@ internal sealed class WebShell : Window
                 Js("cbDesinstalado", new { mb = libres / 1048576 });
                 break;
             }
+            case "ficha": await EnviarFichaAsync(Conocido(S("id"))); break;
+            case "instalarJava": await L.InstallJavaAsync(); break;
+            case "noJava": await L.Client.CallAsync("java.dismiss"); break;
+            case "javaAuto":
+            {
+                var id = Conocido(S("id"));
+                await L.Client.CallAsync("settings.java.set", new { serverId = id, javaExecutable = "" });
+                await EnviarJavaAsync(id);
+                break;
+            }
             case "java": await EnviarJavaAsync(Conocido(S("id"))); break;
             case "memoria":
             {
@@ -525,7 +532,35 @@ internal sealed class WebShell : Window
     private async Task EnviarJavaAsync(string id)
     {
         var j = await L.Client.CallAsync<JavaSettings>("settings.java", new { serverId = id });
-        Js("cbJava", new { id, max = j.MaxRAMGb, args = string.Join(' ', j.JvmOptions), auto = L.Prefs?.AutoJava ?? true });
+        Js("cbJava", new { id, max = j.MaxRAMGb, args = string.Join(' ', j.JvmOptions), auto = L.Prefs?.AutoJava ?? true, major = j.SuggestedMajor, ruta = j.JavaExecutable });
+    }
+
+    /// <summary>The real numbers of the detail panel. Each one on its own: what cannot be read stays empty, never made up.</summary>
+    private async Task EnviarFichaAsync(string id)
+    {
+        static async Task<T?> Pedir<T>(string metodo, object datos) where T : class
+        {
+            try { return await L.Client.CallAsync<T>(metodo, datos, TimeSpan.FromSeconds(60)); }
+            catch (Exception ex) { App.Log("ficha " + metodo, ex); return null; }
+        }
+        var jugado = await Pedir<PlaytimeResult>("stats.playtime", new { serverId = id, days = 366 });
+        var disco = await Pedir<UninstallPreview>("pack.uninstall.preview", new { id });
+        var lista = await Pedir<ModsList>("mods.list", new { serverId = id });
+        var memoria = await Pedir<JavaSettings>("settings.java", new { serverId = id });
+        var java = await Pedir<JavaCheck>("java.check", new { serverId = id });
+        static IEnumerable<ModNode> Todos(IEnumerable<ModNode> n) => n.SelectMany(x => Todos(x.Children ?? []).Prepend(x));
+        var opcionales = lista == null ? null : Todos(lista.Optional).ToList();
+        Js("cbFicha", new
+        {
+            id,
+            ultima = jugado?.Days.LastOrDefault(d => d.Seconds > 0)?.Date,
+            segundos = jugado?.TotalSeconds,
+            disco = disco == null ? (long?)null : disco.GameBytes + disco.SavesBytes + disco.ScreenshotsBytes,
+            mods = opcionales == null ? null : new { total = opcionales.Count, activos = opcionales.Count(m => m.Enabled) },
+            memoria = memoria?.MaxRAMGb,
+            mc = L.Distro?.Servers.FirstOrDefault(s => s.Id == id)?.MinecraftVersion,
+            java = java == null ? null : new { major = java.Required.Major, ok = java.Current?.Ok == true || java.Found != null, auto = java.AutoInstall },
+        });
     }
 
     private async Task EnviarModsAsync(string id)
@@ -587,7 +622,7 @@ internal sealed class WebShell : Window
                     act = st is { Installed: true, NeedsUpdate: true } ? new { v = "v" + st.RemoteVersion, forzar = false, mb = 0 } : null,
                 });
             }
-            juegos.Add(new { id = p.Id, nombre = p.Name, icono = await ImagenAsync(p.Icon), banner = p.Visuals?.Banner?.Url, fondo = p.Visuals?.Background?.Url, versiones });
+            juegos.Add(new { id = p.Id, nombre = p.Name, desc = p.Description, icono = await ImagenAsync(p.Icon), banner = p.Visuals?.Banner?.Url, fondo = p.Visuals?.Background?.Url, versiones });
         }
         try { await Datos.LeerAsync(); } catch (Exception ex) { App.Log("novedades", ex); }
         var novedades = Datos.Novedades.SelectMany(n => todos.Where(s => s.ProfileOf == null && (n.Targets.Contains("*") || n.Targets.Contains(s.Id))).Select(s => new
