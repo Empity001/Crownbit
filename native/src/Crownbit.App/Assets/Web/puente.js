@@ -22,12 +22,19 @@ if (window.__cb) {
   /* Jugar / Instalar / Actualizar: lo hace el motor */
   lanzar = id => {
     const j = juego(id), bajando = descDe(j, version(j));
-    if (bajando) { abrirVistaDesc(bajando, rectJugar()); return; }
+    if (bajando) { if (bajando.estado === 'pausa') reanudarDescarga(bajando); abrirVistaDesc(bajando, rectJugar()); return; }
+    if (!version(j).instalada) { iniciarDescarga(j); return; }
     if (!estado.cuenta) { SON.error(); avisar('Añade una cuenta en Ajustes para jugar'); return; }
-    SON.ok(); avisar(`Preparando ${j.nombre}…`);
+    SON.ok(); avisar(`Preparando ${j.nombre}…`); canceladas.delete(version(j).id);
     enviar({ t: 'jugar', host: j.id, id: version(j).id });
   };
-  iniciarDescarga = j => lanzar(j.id);
+  /* instalar solo descarga; actualizar usa lo que toque. Ninguno abre el juego. */
+  iniciarDescarga = (j, v = version(j)) => {
+    if (fueraWL(j)) { avisar(motivoWL(j)); return; }
+    canceladas.delete(v.id);
+    SON.ok(); avisar(`Preparando ${j.nombre}…`);
+    enviar({ t: 'instalar', host: j.id, id: v.id });
+  };
   irAVerificar = id => { const j = juego(id) || actual(); if (j) enviar({ t: 'reparar', host: j.id, id: version(j).id }); };
 
   /* desinstalar: primero el tamaño real, luego el diálogo del prototipo */
@@ -52,12 +59,12 @@ if (window.__cb) {
       return;
     }
     if (carga && carga.real) cerrarJuego();
-    if (!g.busy || g.fase === 'stopping') return;
+    if (!g.busy || g.fase === 'stopping' || canceladas.has(v.id)) return;
     let d = descDe(j, v);
+    if (d && d.estado === 'pausa') return; /* un último aviso de la que se acaba de pausar */
     if (!d) {
       if (g.fase === 'launching' && v.instalada && !v.act) { if (g.texto) avisar(g.texto); return; }
-      const tipo = v.instalada ? 'actualizar' : 'instalar';
-      d = { id: j.id, vid: v.id, tipo, real: true, desde: v.v, hasta: v.act ? v.act.v : v.v, mb: 0, archivos: 0, p: 0, texto: '', estado: 'activa', fallo: null, t: null };
+      d = descarga(j, v, 'activa');
       DESCS.push(d); refrescarEstados(); abrirVistaDesc(d, rectJugar());
     }
     d.p = Math.min(1, Math.max(0, g.pct / 100));
@@ -66,12 +73,28 @@ if (window.__cb) {
     if (vistaDesc && vistaDesc.d === d && d.tipo === 'instalar' && d.mb && vistaDesc.sub) vistaDesc.sub.textContent = `${d.hasta} · ${fmtMB(d.mb)}`;
     progresoUI(d);
   };
+  const descarga = (j, v, estado) => ({ id: j.id, vid: v.id, tipo: v.instalada ? 'actualizar' : 'instalar', real: true, desde: v.v, hasta: v.act ? v.act.v : v.v, mb: 0, archivos: 0, p: 0, texto: '', estado, fallo: null, t: null });
+  /* el motor confirma la cancelación (fallo: no se pudo, así que la que estaba en pausa vuelve a su sitio) */
+  window.cbCancelado = n => {
+    const d = canceladas.get(n.id);
+    setTimeout(() => canceladas.delete(n.id), n.fallo ? 0 : 1500);
+    if (n.fallo && d && !DESCS.includes(d)) { d.estado = 'pausa'; DESCS.push(d); refrescarEstados(); }
+  };
+  window.cbPausado = n => {
+    const d = DESCS.find(x => x.real && x.vid === n.id);
+    if (!n.paused && d && d.estado === 'pausa') { d.estado = 'activa'; estadoPausa(d); refrescarEstados(); } /* ya estaba terminando */
+  };
+  /* descargas que quedaron en pausa en otra sesión */
+  JUEGOS.forEach(j => j.versiones.forEach(v => { if (v.pausa) DESCS.push(descarga(j, v, 'pausa')); }));
+  if (DESCS.length) { refrescarEstados(); setTimeout(() => notificar('Descarga en pausa', 'Puedes reanudarla cuando quieras', 'rosa'), 2500); }
   /* estado instalado tras terminar (o fallar, o desinstalar) */
   window.cbVersion = n => {
     const [j, v] = buscarVersion(n.id); if (!j) return;
     const d = DESCS.find(x => x.real && x.vid === v.id);
     Object.assign(v, { v: n.v, instalada: n.instalada, act: n.act, capturas: n.capturas });
-    if (d) {
+    if (n.pausa && !canceladas.has(v.id)) { /* se quedó a medias (pausa o fallo): sigue ahí para reanudar o cancelar */
+      if (!d) DESCS.push(descarga(j, v, 'pausa')); else if (d.estado !== 'pausa') { d.estado = 'pausa'; estadoPausa(d); }
+    } else if (d) {
       quitarDesc(d);
       if (n.instalada && !n.act) { SON.descargaLista(); notificar(d.tipo === 'instalar' ? 'Instalado' : 'Actualizado', d.tipo === 'instalar' ? j.nombre : `${j.nombre} ${n.v}`, d.tipo === 'instalar' ? 'blanco' : 'verde', true); }
     }

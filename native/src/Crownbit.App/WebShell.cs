@@ -311,7 +311,7 @@ internal sealed class WebShell : Window
         var st = await L.Client.CallAsync<PackStatus>("pack.status", new { id });
         Js("cbVersion", new
         {
-            id, v = "v" + (st.InstalledVersion ?? st.RemoteVersion), instalada = st.Installed, capturas = Capturas(id),
+            id, v = "v" + (st.InstalledVersion ?? st.RemoteVersion), instalada = st.Installed, capturas = Capturas(id), pausa = st.Paused,
             act = st is { Installed: true, NeedsUpdate: true } ? new { v = "v" + st.RemoteVersion, forzar = false, mb = 0 } : null,
         });
     }
@@ -415,8 +415,9 @@ internal sealed class WebShell : Window
                 break;
             }
             case "jugar":
+            case "instalar":   // downloads only: the engine never opens the game in this mode
                 // "Jugar" while it runs would stop the game: only the panel's own button does that
-                if (L.Game.Running || L.Game.Busy) break;
+                if (L.Game.Running || L.Game.Busy) { Avisar(L.Game.Running ? "Minecraft ya está abierto." : "Espera a que termine la descarga en marcha, o páusala."); break; }
                 await Elegir();
                 var acceso = L.Access(L.SelectedId);
                 if (Services.Launcher.BlocksPlaying(acceso))
@@ -424,9 +425,35 @@ internal sealed class WebShell : Window
                     Avisar(acceso.Message ?? acceso.State switch { "upcoming" => "Este modpack todavía no se estrena.", "retired" => "Este modpack ya se retiró.", "maintenance" => "Está en mantenimiento.", _ => "Necesitas actualizar Crownbit." });
                     break;
                 }
-                await L.PrimaryActionAsync();
+                await L.PrimaryActionAsync(S("t") == "instalar" ? "install" : "auto");
                 break;
             case "parar": await L.Client.CallAsync("game.stop"); break;
+            case "cancelar":
+            {
+                var id = Conocido(S("id"));
+                try { await L.Client.CallAsync("game.cancel", new { serverId = id }, TimeSpan.FromMinutes(2)); }
+                catch (Exception ex) { App.Log("cancelar", ex); Avisar(ex.Message); Js("cbCancelado", new { id, fallo = true }); break; }
+                Js("cbCancelado", new { id });
+                await EnviarVersionAsync(id);
+                break;
+            }
+            case "pausar":
+            {
+                var id = Conocido(S("id"));
+                var r = await L.Client.CallAsync("game.pause", timeout: TimeSpan.FromMinutes(2));
+                Js("cbPausado", new { id, paused = r.GetProperty("paused").GetBoolean() });
+                await EnviarVersionAsync(id);
+                break;
+            }
+            case "reanudar":
+            {
+                var id = Conocido(S("id"));
+                if (L.Game.Running || L.Game.Busy) { Avisar("Espera a que termine lo que está en marcha."); await EnviarVersionAsync(id); break; }
+                await Elegir();
+                try { await L.Client.CallAsync("game.resume", new { serverId = id }); }
+                catch (EngineException ex) { Avisar(ex.Message); await EnviarVersionAsync(id); }
+                break;
+            }
             case "reparar":
                 if (L.Game.Running || L.Game.Busy) break;
                 await Elegir();
@@ -542,7 +569,7 @@ internal sealed class WebShell : Window
                     id, nombre, nota = "", mb = 0, capturas = Capturas(id),
                     ruta = L.Config is { } cfg ? Path.Combine(cfg.InstanceDirectory, id) : "",
                     v = "v" + (st?.InstalledVersion ?? version),
-                    instalada = st?.Installed ?? false,
+                    instalada = st?.Installed ?? false, pausa = st?.Paused ?? false,
                     act = st is { Installed: true, NeedsUpdate: true } ? new { v = "v" + st.RemoteVersion, forzar = false, mb = 0 } : null,
                 });
             }

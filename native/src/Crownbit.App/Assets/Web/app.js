@@ -2188,7 +2188,7 @@ const pctDe = d => Math.floor(d.p * 100) + ' %';
 function modoJugar(j) {
   if (fueraWL(j)) return 'bloqueado';
   const v = version(j), d = descDe(j, v);
-  if (d) return d.estado === 'error' ? 'error' : d.estado === 'cola' ? 'cola' : 'progreso';
+  if (d) return d.estado === 'error' ? 'error' : d.estado === 'cola' ? 'cola' : d.estado === 'pausa' ? 'pausa' : 'progreso';
   if (!v.instalada) return 'instalar';
   if (iraAct(j, v)) return 'actualizar';
   return mantBloquea(j) ? 'mantenimiento' : 'jugar';
@@ -2237,7 +2237,7 @@ function pintarMarcaDesc(c, d) {
   const err = d.estado === 'error';
   b.classList.toggle('instalar', d.tipo === 'instalar'); b.classList.toggle('error', err);
   b.firstChild.style.width = Math.round(d.p * (b.offsetWidth || 200) / P) * P + 'px';
-  t.textContent = err ? 'Error' : d.estado === 'cola' ? 'En cola' : pctDe(d); t.classList.toggle('error', err);
+  t.textContent = err ? 'Error' : d.estado === 'cola' ? 'En cola' : d.estado === 'pausa' ? 'En pausa' : pctDe(d); t.classList.toggle('error', err);
 }
 
 /* botón JUGAR en sus estados: jugar, actualizar, instalar, progreso, cola, error, bloqueado y mantenimiento */
@@ -2252,7 +2252,7 @@ function pintarJugar() {
     b.classList.add('modo-' + modo); b.classList.toggle('instalando', !!d && d.tipo === 'instalar');
     const piezas = {
       jugar: [iconoEmpi('jugar'), 'Jugar'], actualizar: [pix('subir', 2), 'Actualizar'], instalar: [pix('bajar', 2), 'Instalar'],
-      error: [pix('subir', 2), 'Reintentar'], bloqueado: [h('span', { class: 'txt' }, 'No estás en la whitelist')], mantenimiento: [pix('llave', 2), 'En mantenimiento'], cola: [h('span', { class: 'txt' }, 'En cola')], progreso: [h('span', { class: 'relleno' }), h('span', { class: 'txt' })]
+      error: [pix('subir', 2), 'Reintentar'], pausa: [pix('bajar', 2), 'Reanudar'], bloqueado: [h('span', { class: 'txt' }, 'No estás en la whitelist')], mantenimiento: [pix('llave', 2), 'En mantenimiento'], cola: [h('span', { class: 'txt' }, 'En cola')], progreso: [h('span', { class: 'relleno' }), h('span', { class: 'txt' })]
     }[modo];
     b.replaceChildren(...piezas, b._marco);
   }
@@ -2264,7 +2264,7 @@ function pintarJugar() {
   b.setAttribute('aria-label', !j ? 'Jugar: elige primero una versión' : {
     bloqueado: j && `${j.nombre}: no estás en la whitelist`, mantenimiento: j && `${j.nombre} está en mantenimiento` + (finM ? `, ${faltan(finM - Date.now())}` : ''),
     jugar: `Jugar ${j.nombre}`, actualizar: `Actualizar ${j.nombre} a ${v.act && v.act.v}`, instalar: `Instalar ${j.nombre}, ${fmtMB(v.mb)}`,
-    progreso: d && `${d.tipo === 'instalar' ? 'Instalando' : 'Actualizando'} ${j.nombre}, ${pctDe(d)}. Abrir progreso`, cola: `${j.nombre} en cola`, error: `Reintentar la descarga de ${j.nombre}`
+    progreso: d && `${d.tipo === 'instalar' ? 'Instalando' : 'Actualizando'} ${j.nombre}, ${pctDe(d)}. Abrir progreso`, cola: `${j.nombre} en cola`, pausa: j && `Reanudar la descarga de ${j.nombre}`, error: `Reintentar la descarga de ${j.nombre}`
   }[modo]);
 }
 function accionModo(j, modo, desde) {
@@ -2274,6 +2274,7 @@ function accionModo(j, modo, desde) {
   else if (modo === 'actualizar') iniciarDescarga(j, v, 'actualizar', desde);
   else if (modo === 'instalar') iniciarDescarga(j, v, 'instalar', desde);
   else if (modo === 'progreso') abrirVistaDesc(descDe(j, v), desde);
+  else if (modo === 'pausa') { const d = descDe(j, v); reanudarDescarga(d); abrirVistaDesc(d, desde); }
   else if (modo === 'cola') avisar(`${j.nombre} empezará al terminar la descarga actual`);
   else if (modo === 'error') { const d = descDe(j, v); reintentar(d); abrirVistaDesc(d, desde); }
 }
@@ -2299,11 +2300,11 @@ function notificar(titulo, sub, tono = 'blanco', mudo) {
 
 /* ---- indicador en la cabecera ---- */
 const principalDesc = () => DESCS.find(d => d.estado === 'activa') || DESCS.find(d => d.estado === 'error') || DESCS[0] || null;
-const claveInd = d => `${d.id}|${d.estado === 'error' ? 'e' : d.tipo}|${DESCS.length}`;
+const claveInd = d => `${d.id}|${d.estado === 'error' ? 'e' : d.estado === 'pausa' ? 'p' : d.tipo}|${DESCS.length}`;
 function rellenarIndicador(b, d) {
   const j = juego(d.id), err = d.estado === 'error';
   b.querySelector('.nom').textContent = err ? `Error · ${j.nombre}` : j.nombre;
-  b.querySelector('.pct').textContent = err ? '' : pctDe(d);
+  b.querySelector('.pct').textContent = err ? '' : d.estado === 'pausa' ? 'En pausa' : pctDe(d);
   const car = b.querySelector('.carril');
   car.firstChild.style.width = Math.round(d.p * (car.offsetWidth || 200) / P) * P + 'px';
   b.setAttribute('aria-label', err ? `Error al ${d.tipo === 'instalar' ? 'instalar' : 'actualizar'} ${j.nombre}. Abrir` : `${d.tipo === 'instalar' ? 'Instalando' : 'Actualizando'} ${j.nombre}, ${pctDe(d)}. Abrir progreso`);
@@ -2312,7 +2313,7 @@ function indicadorDesc() {
   const d = principalDesc(); if (!d) return null;
   const tono = d.estado === 'error' ? 'error' : d.tipo === 'instalar' ? 'blanco' : 'verde';
   const flecha = pix('bajar'); flecha.classList.add(tono);
-  if (tono !== 'error') flecha.classList.add('vaiven'); /* vaivén de la flecha mientras descarga */
+  if (tono !== 'error' && d.estado !== 'pausa') flecha.classList.add('vaiven'); /* vaivén de la flecha mientras descarga */
   const b = boton({ id: 'b-desc', class: 'indicador ' + tono, onclick: () => abrirVistaDesc(principalDesc(), rectDe(b)) },
     flecha, h('span', { class: 'txt' }, h('span', { class: 'nom' }), h('span', { class: 'pct' })), DESCS.length > 1 && h('span', { class: 'chip' }, '+' + (DESCS.length - 1)), h('i', { class: 'carril' }, h('b')));
   b._clave = claveInd(d);
@@ -2372,6 +2373,7 @@ function tic(d) {
   if (d.p >= 1) terminarDescarga(d); else d.t = setTimeout(() => tic(d), 120);
 }
 function textoPaso(d) {
+  if (d.estado === 'pausa') return 'Descarga en pausa: lo descargado se conserva';
   if (d.real) return d.texto || '';
   if (d.p < .05) return 'Comprobando espacio';
   const n = Math.max(1, Math.min(d.archivos, Math.round(d.p * d.archivos)));
@@ -2467,8 +2469,36 @@ function reintentar(d) {
   if (d.estado === 'activa') d.t = setTimeout(() => tic(d), 120);
   else notificar('En cola', `${juego(d.id).nombre} empezará al terminar la descarga actual`, 'blanco');
 }
+/* las canceladas, hasta que el motor confirme: un último aviso de progreso no debe reabrir la pantalla */
+const canceladas = new Map();
+function estadoPausa(d) {
+  const p = d.estado === 'pausa', v = vistaDesc;
+  if (v && v.d === d) {
+    v.pausaB.textContent = p ? 'Reanudar' : 'Pausar';
+    v.estadoT.textContent = p ? 'En pausa' : d.tipo === 'actualizar' ? 'Actualizando' : 'Instalando';
+    esperaCursor(!p);
+  }
+  progresoUI(d);
+}
+const otraActiva = d => DESCS.some(x => x !== d && x.estado === 'activa');
+function pausarDescarga(d) {
+  if (d.estado !== 'activa') return;
+  clearTimeout(d.t); d.estado = 'pausa'; SON.cerrar();
+  if (d.real) nativo({ t: 'pausar', id: d.vid });
+  estadoPausa(d); refrescarEstados();
+}
+function reanudarDescarga(d) {
+  if (d.estado !== 'pausa') return;
+  if (otraActiva(d)) { avisar('Espera a que termine la otra descarga o páusala'); return; }
+  d.estado = 'activa'; SON.ok();
+  if (d.real) { canceladas.delete(d.vid); nativo({ t: 'reanudar', host: d.id, id: d.vid }); } else d.t = setTimeout(() => tic(d), 120);
+  estadoPausa(d); refrescarEstados();
+}
 function cancelarDescarga(d) {
-  if (d.real) nativo({ t: 'parar' });
+  if (d.real) {
+    if (d.estado === 'pausa' && otraActiva(d)) { avisar('Pausa o cancela primero la otra descarga'); return; }
+    canceladas.set(d.vid, d); nativo({ t: 'cancelar', id: d.vid });
+  }
   clearTimeout(d.t); const i = DESCS.indexOf(d); if (i >= 0) DESCS.splice(i, 1); d.estado = 'cancelada';
   if (vistaDesc && vistaDesc.d === d) cerrarVista(false);
   siguiente(); refrescarEstados();
@@ -2515,7 +2545,7 @@ function abrirVistaDesc(d, desde) {
   const marca = logo(j, VERTICAL ? 128 : COMPACTO ? 72 : 104);
   const img = h('img', { src: j.real ? 'assets/' + j.real : ruta(j.emb), alt: '' });
   const estadoT = h('p', { class: 'desc-estado' }, d.tipo === 'actualizar' ? 'Actualizando' : 'Instalando');
-  const sub = h('p', { class: 'mono tenue' }, d.tipo === 'actualizar' ? `${d.desde} → ${d.hasta}` : `${d.hasta} · ${fmtMB(d.mb)}`);
+  const sub = h('p', { class: 'mono tenue' }, d.tipo === 'actualizar' ? `${d.desde} → ${d.hasta}` : d.mb ? `${d.hasta} · ${fmtMB(d.mb)}` : d.hasta);
   const centro = h('div', { class: 'centro-carga cdesc' }, img, marca || h('h2', {}, j.nombre), estadoT, sub);
   const pct = h('div', { class: 'pct' }, '0 %'), paso = h('div', { class: 'paso', 'aria-live': 'polite' }, 'Comprobando espacio');
   const avance = h('div', { class: 'avance' }, pct, paso);
@@ -2525,16 +2555,17 @@ function abrirVistaDesc(d, desde) {
   const lbl = h('div', { class: 'lbl' }, 'Segundo plano · Esc');
   Object.assign(lbl.style, { left: (W - 200) / 2 + 'px', width: '200px', top: (bj.y + lado + 6) + 'px' });
   const cancelarT = boton({ class: 'cancelar-d', onclick: e => { if (!guardia(e)) cancelarDescarga(d); } }, 'Cancelar');
+  const pausaB = boton({ class: 'pausa-d', onclick: e => { if (!guardia(e)) (d.estado === 'pausa' ? reanudarDescarga : pausarDescarga)(d); } }, 'Pausar');
+  const controles = h('div', { class: 'desc-izq' }, pausaB, cancelarT);
   const { trazo, el: borde } = bordeSvg(d.tipo === 'actualizar' ? 'verde' : 'blanco');
-  capa.replaceChildren(velo, centro, avance, segundo, lbl, cancelarT, borde);
+  capa.replaceChildren(velo, centro, avance, segundo, lbl, controles, borde);
   capa.hidden = false;
   anim(velo, [{ clipPath: insetDe(r) }, { clipPath: 'inset(0px 0px 0px 0px)' }], { duration: 520, easing: E.crece, fill: 'both' });
-  [centro, avance, segundo, lbl, cancelarT, borde].forEach(x => anim(x, [{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay: 440, fill: 'backwards', easing: E.llega }));
+  [centro, avance, segundo, lbl, controles, borde].forEach(x => anim(x, [{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay: 440, fill: 'backwards', easing: E.llega }));
   UI.forEach(s => { $(s).inert = true; anim($(s), [{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: 'forwards', easing: E.sale }); });
-  vistaDesc = { d, capa, velo, trazo, borde, pct, paso, estadoT, sub, img, centro, segundo, lbl, cancelarT, t: null };
+  vistaDesc = { d, capa, velo, trazo, borde, pct, paso, estadoT, sub, img, centro, segundo, lbl, cancelarT, pausaB, t: null };
   segundo.focus({ preventScroll: true });
-  progresoUI(d);
-  if (d.estado === 'error') vistaFallo(d); else esperaCursor(true); /* sobre botones sigue «señalar» (c-clic gana) */
+  if (d.estado === 'error') { progresoUI(d); vistaFallo(d); } else estadoPausa(d); /* sobre botones sigue «señalar» (c-clic gana) */
 }
 function cerrarVista(haciaIndicador) {
   const v = vistaDesc; if (!v) return;

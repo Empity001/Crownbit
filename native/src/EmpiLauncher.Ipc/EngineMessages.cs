@@ -84,7 +84,7 @@ public sealed record EngineMemory(double RssMB, double HeapUsedMB, double Extern
 /// <summary>What the launch button should offer for a modpack: "play", "update" or "restore".</summary>
 public sealed record PackStatus(
     string ServerId, bool Installed, string? InstalledVersion, string RemoteVersion,
-    bool NeedsUpdate, bool Modified, List<JsonElement> Differences, string Action);
+    bool NeedsUpdate, bool Modified, List<JsonElement> Differences, string Action, bool Paused = false);
 
 public sealed record GameStatus(string Phase, string? Mode, string? ServerId, int? Pid);
 

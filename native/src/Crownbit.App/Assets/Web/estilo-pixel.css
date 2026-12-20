@@ -262,8 +262,8 @@ html.pulsando, html.pulsando * { cursor: var(--cursor-agarrar) !important }
 .borde.fallo path.av-b { stroke: var(--error); transition: stroke .16s }
 #descarga .segundo { position: absolute; padding: 0; display: grid; place-items: center }
 #descarga .lbl { position: absolute; text-align: center; font-size: 14px; color: var(--txt2) }
-#descarga .cancelar-d { position: absolute; left: 80px; bottom: 48px }
-.compacto #descarga .cancelar-d { left: 40px; bottom: 32px }
+#descarga .desc-izq { position: absolute; left: 80px; bottom: 48px; display: flex; gap: 12px }
+.compacto #descarga .desc-izq { left: 40px; bottom: 32px }
 #descarga .desc-botones { position: absolute; left: 0; right: 0; display: flex; justify-content: center; gap: 12px }
 .h2-lanz, .centro-carga h2.lanz { font: 600 40px/1.1 var(--f-txt) }
 .compacto .centro-carga h2.lanz { font-size: 32px }

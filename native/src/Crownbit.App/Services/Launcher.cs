@@ -544,14 +544,15 @@ public sealed class Launcher : IAsyncDisposable
     // ---- Play -----------------------------------------------------------------------------------------------------
 
     /// <summary>What the main button does right now: sign in when there is no account, play/update/restore when idle, stop while the game runs.</summary>
-    public async Task PrimaryActionAsync()
+    /// <param name="mode">"auto" for the button; "install" only downloads and never opens the game.</param>
+    public async Task PrimaryActionAsync(string mode = "auto")
     {
         if (Game.Running) { await Client.CallAsync("game.stop"); return; }
         if (Game.Busy) return;
-        if (Account == null) { await LoginAsync(); return; }
+        if (Account == null && mode != "install") { await LoginAsync(); return; }
         try
         {
-            var result = await Client.CallAsync<GameStartResult>("game.start", new { mode = "auto" });
+            var result = await Client.CallAsync<GameStartResult>("game.start", new { mode });
             if (!result.Started && result.Reason == "modified")
             {
                 await RefreshPackAsync();
