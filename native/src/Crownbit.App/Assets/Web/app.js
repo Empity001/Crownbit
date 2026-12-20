@@ -273,17 +273,23 @@ let arranquePendiente = false, hayGesto = false;
 const entradaEnPantalla = () => !!$('#negro') || $('#entrada').getAnimations().some(a => a.playState === 'running');
 /* la música espera a que termine el arranque: nunca suenan encimados */
 let musicaEspera = false, tArranque = 0, turno = 0;
-function soltarMusica() { clearTimeout(tArranque); musicaEspera = false; ajustarMusica(); }
+function soltarMusica() { clearTimeout(tArranque); musicaEspera = false; arrancando = false; ajustarMusica(); }
+const RESPIRO = 1200; /* silencio entre el sonido de inicio y la música */
+let arrancando = false; /* un cambio de foco mientras abre no corta el sonido de inicio */
 function arranque() {
   arranquePendiente = false;
   callarEfectos(); detenerMusica(); clearTimeout(tArranque);
   const t = ++turno;
-  musicaEspera = sonido && enUso();
+  /* en la app lo pide ella con la ventana ya a la vista, así que no depende de quién tenga el foco */
+  musicaEspera = sonido && (REAL || enUso());
   if (!musicaEspera) return;
-  const a = crear('arranque'), fin = () => { if (t === turno) soltarMusica(); };
+  arrancando = REAL;
+  let terminado = false;
+  const a = crear('arranque'), fin = () => { if (t !== turno || terminado) return; terminado = true; clearTimeout(tArranque); tArranque = setTimeout(soltarMusica, RESPIRO); };
   a.addEventListener('ended', fin);
-  a.play().then(() => { if (t === turno) tArranque = setTimeout(fin, 3500); }, e => { if (t !== turno) return; if (e.name === 'NotAllowedError') arranquePendiente = true; else soltarMusica(); });
+  a.play().then(() => { if (t === turno && !terminado) tArranque = setTimeout(fin, 3500); }, e => { if (t !== turno) return; arrancando = false; if (e.name === 'NotAllowedError') arranquePendiente = true; else soltarMusica(); });
 }
+window.cbArranque = () => arranque();
 
 const MUSICA_VOL = .35;
 const ac = window.AudioContext ? new AudioContext() : null;
@@ -345,10 +351,10 @@ function ajustarMusica() {
   }
   if (v === volMusica) return;
   volMusica = v;
-  rampa(musica, v, !musica.a && !musica.de ? .8 : v ? .6 : .3); /* la primera vez entra desde cero */
+  rampa(musica, v, !musica.a && !musica.de ? 3 : v ? .6 : .3); /* la primera vez entra desde cero, despacio */
 }
 function cambioDeFoco() {
-  if (!enUso()) { callarEfectos(); clearTimeout(tArranque); musicaEspera = false; } /* el arranque cortado no vuelve */
+  if (!enUso() && !(arrancando && !document.hidden && !document.body.classList.contains('minimizada'))) { callarEfectos(); clearTimeout(tArranque); musicaEspera = false; arrancando = false; } /* el arranque cortado no vuelve */
   ajustarMusica();
 }
 addEventListener('blur', () => { conFoco = false; cambioDeFoco(); });
@@ -722,9 +728,14 @@ let salida = null;
 function salir() {
   cerrarMenu(); cancelarPendiente(); terminarEntrada();
   /* se corta todo: queda solo el sonido de apagado */
-  turno++; clearTimeout(tArranque); musicaEspera = false; arranquePendiente = false;
+  turno++; clearTimeout(tArranque); musicaEspera = false; arranquePendiente = false; arrancando = false;
   detenerMusica(); callarEfectos();
-  SON.apagar();
+  /* en la app, la ventana no se cierra hasta que el apagado termina de sonar (tope 2,5 s) */
+  let apagado = null;
+  if (REAL && sonido && !document.body.classList.contains('minimizada')) {
+    const a = crear('apagar');
+    apagado = new Promise(listo => { const ya = () => { apagado = null; listo(); }; a.addEventListener('ended', ya); setTimeout(ya, 2500); a.play().catch(ya); });
+  } else SON.apagar();
   const velo = $('#carga');
   const linea = h('b');
   const telon = h('div', { id: 'telon' }, linea);
@@ -743,6 +754,7 @@ function salir() {
   anims.push(linea.animate([{ opacity: 0 }, { opacity: 0, offset: .5 }, { opacity: 1, offset: .56 }, { opacity: 1 }], { duration: 580, delay: 320, fill: 'both' }));
   const cerrado = () => {
     if (!salida) return;
+    if (apagado) { apagado.then(cerrado); return; }
     salida = null; fin.onfinish = null;
     if (pantallaLauncher) { quitarVistaYa(); UI.forEach(s => { $(s).getAnimations().forEach(a => a.cancel()); $(s).inert = false; }); }
     telon.remove(); anims.forEach(a => a.cancel());
@@ -3203,7 +3215,10 @@ function terminarEntrada() { animEntrada.splice(0).forEach(a => a.finish()); if 
 /* apertura: con todo ya cargado, una línea rosa recorre el borde sobre negro y, al cerrar la vuelta, el negro se deshace en cuadros */
 function entrada(rapida) {
   const s = $('#entrada'), p = s.firstChild, m = P / 2;
-  arranque();
+  if (REAL) { /* suena cuando la app avisa que la ventana ya se ve (cbArranque); la música no se adelanta */
+    detenerMusica(); clearTimeout(tArranque); const t = ++turno; musicaEspera = sonido;
+    tArranque = setTimeout(() => { if (t === turno) soltarMusica(); }, 8000);
+  } else arranque();
   p.setAttribute('d', `M${W / 2},${H - m}L${m},${H - m}L${m},${m}L${W - m},${m}L${W - m},${H - m}L${W / 2 - m},${H - m}`);
   const lienzo = h('canvas', { id: 'negro', width: W, height: H });
   escenario.append(lienzo);

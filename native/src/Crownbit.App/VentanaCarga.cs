@@ -12,7 +12,7 @@ internal sealed class VentanaCarga : Window
     {
         Title = "Crownbit";
         Width = 360; Height = 220;
-        WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; Topmost = true; ShowInTaskbar = false;
+        WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = new SolidColorBrush(Color.FromRgb(0x22, 0x1F, 0x29));
         var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;

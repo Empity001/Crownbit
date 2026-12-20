@@ -365,7 +365,11 @@ internal sealed class WebShell : Window
         }
         switch (S("t"))
         {
-            case "listo": _paginaLista = true; Mostrar(); _ = Intentar(BuscarAlArrancarAsync); _ = Intentar(CarasAsync); ConectarSteam(); break;
+            case "listo":   // every entrance of the page ends up here
+                var primera = !_paginaLista;
+                _paginaLista = true; Mostrar(); Js("cbArranque", true);   // the startup sound, now that the window is visible
+                if (primera) { _ = Intentar(BuscarAlArrancarAsync); _ = Intentar(CarasAsync); ConectarSteam(); }
+                break;
             case "cerrar": Cerrar(); break;
             case "min": WindowState = WindowState.Minimized; break;
             case "arrastrar":
