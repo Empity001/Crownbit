@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crownbit</title>
+<link rel="icon" href="assets/marca/corona-negra-48.png">
+<link rel="icon" href="assets/marca/corona-blanca-48.png" media="(prefers-color-scheme: dark)">
+
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="estilo-pixel.css">
+<link rel="stylesheet" href="mando.css">
+</head>
+<body>
+<div id="mundo">
+  <div id="escenario" tabindex="-1">
+    <div id="fondo"></div>
+    <div id="grano"></div>
+    <header id="cab"></header>
+    <main id="fila" aria-label="Modpacks destacados"></main>
+    <div id="pildora"></div>
+    <section id="detalle" aria-label="Detalle del modpack"></section>
+    <div id="paneles"></div>
+    <nav id="barra" aria-label="Barra de mando"></nav>
+    <div id="capa-menu"></div>
+    <div id="avisillo" role="status" aria-live="polite"></div>
+    <div id="carga" hidden></div>
+    <div id="descarga" hidden></div>
+    <div id="notis" aria-live="polite"></div>
+    <div id="teclado" hidden></div>
+    <div id="ayudas" aria-hidden="true" hidden></div>
+    <nav id="ventana" aria-label="Ventana"></nav>
+    <svg id="entrada" aria-hidden="true"><path pathLength="1000"/></svg>
+  </div>
+  <button type="button" id="v-volver" aria-label="Recuperar Crownbit" hidden><img src="assets/marca/corona-blanca-48.png" alt=""></button>
+</div>
+<nav id="sim" aria-label="Simulador de ventana"></nav>
+<script src="datos.js"></script><script src="puente-datos.js"></script>
+<script src="app.js"></script><script src="puente.js"></script>
+<script src="mando.js"></script>
+</body>
+</html>
+

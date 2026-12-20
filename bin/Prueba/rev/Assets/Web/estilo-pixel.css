@@ -1,0 +1,356 @@
+:root {
+  --negro: #201b29;
+  --sup: #2a2334;
+  --sup2: #362c40;
+  --rosa: #D63D9E;
+  --rosa-luz: #F07CC4;
+  --rosa-hondo: #8E2468;
+  --blanco: #fcf0e5;
+  --txt2: #d4c5d8;
+  --b-reposo: #9c88aa65;
+  --b-sel: #d9c3e487;
+  --marco-normal: #8f7d9c;
+  --marco-alto: #baabc9;
+  --marco-foco: #ffe3c8;
+
+}
+#fondo .capa.gris, .velo-fondo.gris {
+  background: radial-gradient(55% 48% at 50% 53%, #64435f70, transparent 75%), #282232;
+}
+
+/* La forma y el trazo se calculan con el mismo perfil en app.js. */
+.marco-pixel {
+  display: block;
+  shape-rendering: crispEdges;
+}
+.vidrio, .menu > .vidrio {
+  --marco-normal: #9f87aa;
+  background: linear-gradient(#362c40f5, #292132f5);
+  box-shadow: inset 0 4px #a28aaa24;
+}
+.vidrio::after, .cara::after { content: none }
+.marco-pixel path, .panel > .forma > .marco-pixel path { fill: var(--marco-normal); stroke: none }
+.tarjeta, .cara { --marco-normal: #8b7899 }
+.centro .cara, .tarjeta-juego:hover .cara { --marco-normal: var(--rosa) }
+.cara-mas { background: #362a40 }
+.campo, .area { --marco-normal: #887391; background: #2b2234 }
+.banner-modpack { --marco-normal: #887391 }
+
+/* Dos bandas de relieve con medidas fijas, independientemente del ancho. */
+.bt, #jugar, .bt.primario {
+  --boton-cara: #756484;
+  --boton-luz: #d6cae3;   /* banda de luz: claramente más clara que el marco */
+  --boton-sombra: #51415f;
+  --marco-normal: #8f7ca6; /* marco: más oscuro que la luz, para que no se confundan */
+  color: #fff7ed;
+  background: var(--boton-cara);
+  box-shadow: inset 0 calc(var(--p) * 2) var(--boton-luz), inset 0 calc(var(--p) * -2) var(--boton-sombra);
+}
+#jugar, .bt.primario {
+  --boton-cara: var(--rosa);
+  --boton-luz: #ffc4e6;
+  --boton-sombra: var(--rosa-hondo);
+  --marco-normal: var(--rosa-luz);
+  color: #141116;
+}
+.bt:hover:not(:disabled), .bt.sel, .bt.activo,
+#jugar:hover, .bt.primario:hover {
+  background: var(--boton-cara);
+  box-shadow: inset 0 calc(var(--p) * 2) var(--boton-luz), inset 0 calc(var(--p) * -2) var(--boton-sombra);
+}
+.bt:hover:not(:disabled) { filter: brightness(1.09) }
+.bt:active:not(:disabled) { filter: brightness(.9) }
+.bt.activo, .bt.rosa, .bt[aria-selected=true], .bt[aria-pressed=true] {
+  --marco-normal: var(--rosa-luz);
+  --boton-luz: #d2abc6;
+}
+.mosaico.abierto {
+  --marco-normal: var(--rosa-luz);
+  --boton-cara: #47374f;
+  --boton-luz: #82627e;
+}
+.bt .empi-icono, #jugar .empi-icono { --t: var(--i3, 48px); object-fit: contain }
+.compacto .bt .empi-icono, .compacto #jugar .empi-icono { --t: var(--i3, 48px) }
+.compacto #jugar .empi-icono { --t: var(--i2, 32px) }
+#jugar .empi-icono { --t: var(--i3, 48px) }
+.compacto #jugar .empi-icono { --t: var(--i2, 32px) }
+#jugar { gap: 10px }
+
+:focus-visible > .marco-pixel,
+.foco:focus-within > .marco-pixel,
+:focus-visible > .cara > .marco-pixel {
+  --marco-normal: var(--marco-foco);
+
+}
+
+/* El perfil XS se aplica también a marcas, segmentos y chips. */
+:root {
+  --micro-marco: polygon(2px 0, calc(100% - 2px) 0, calc(100% - 2px) 2px, 100% 2px,
+    100% calc(100% - 2px), calc(100% - 2px) calc(100% - 2px), calc(100% - 2px) 100%,
+    2px 100%, 2px calc(100% - 2px), 0 calc(100% - 2px), 0 2px, 2px 2px);
+}
+.punto i, .progreso i, .segmentos i, .chip, .menu .item {
+  clip-path: var(--micro-marco);
+}
+.progreso i, .segmentos i, .punto i { box-shadow: inset 0 -2px #30223b58 }
+.chip { background: #48384f; box-shadow: inset 0 0 0 2px #7e6389 }
+.interruptor i { background: #564461; box-shadow: inset 0 -4px #382c45, inset 0 3px #8c7599 }
+.interruptor[aria-checked=true] i {
+  background: var(--rosa);
+  box-shadow: inset 0 -4px var(--rosa-hondo), inset 0 3px var(--rosa-luz);
+}
+.interruptor b { background: #ffeddf; box-shadow: inset 0 -4px #bca3bd }
+
+/* La gráfica sigue debajo del título dentro del marco de la ficha. */
+.banner-modpack {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-items: end;
+  min-height: 64px;
+  padding: 6px 16px;
+  margin-bottom: 12px;
+  overflow: hidden;
+  background: var(--banner-tono, #3b2a40);
+}
+.banner-modpack > img {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.banner-modpack::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(90deg, #211a2ce8, #211a2c26 80%);
+}
+#detalle .banner-modpack h2 { min-height: 0; margin: 0; overflow-wrap: anywhere }
+.compacto .banner-modpack { min-height: 50px; margin-bottom: 8px }
+
+
+
+
+/* iconos nuevos: escala entera (16 px -> 32 px) y favorito apagado legible */
+img.ico[src$="ui/cerrar.png"] { width: 32px; height: 32px }
+.ico.apagado { opacity: .62 }
+
+/* caras de skin en las filas de cuenta */
+canvas.cara.ico2 { width: 32px; height: 32px; flex: none; position: static; inset: auto }
+
+/* botón abierto (X del panel): relleno opaco igual que el panel, para que no se vea
+   el contorno de la lengüeta del panel por detrás (píxeles grises sueltos en las esquinas) */
+.mosaico.abierto:not(:hover):not(:active) { background: #2a2334 }
+
+/* estados del cursor de guante: normal = mano abierta; sobre lo clicable (clase c-clic, la pone app.js) = señalar.
+   Regla de oro: lo clicable cancela cualquier gesto (alerta, pulgares, espera); al salir, la espera en bucle sigue. */
+input, textarea, [contenteditable="true"] { cursor: var(--cursor-texto) }
+button:disabled, button:disabled *, [aria-disabled="true"], [aria-disabled="true"] * { cursor: var(--cursor-error) }
+html.c-bien *, html.c-bien button { cursor: var(--cursor-exito) }
+html.c-alerta, html.c-alerta *, html.c-alerta button { cursor: var(--cursor-alerta) }
+html.c-espera, html.c-espera * { cursor: var(--cursor-espera) !important }
+html.c-clic, html.c-clic * { cursor: var(--cursor-senalar) !important }
+html.pulsando, html.pulsando * { cursor: var(--cursor-agarrar) !important }
+
+
+/* ===== Tandas C y D: actualizar, instalar, segundo plano, errores, launcher, desinstalar ===== */
+/* Código de color: rosa = jugar/launcher · verde = actualización · blanco = instalar · rojo = falla */
+.pix.verde { fill: var(--verde) }
+.pix.blanco { fill: var(--blanco) }
+.pix.error { fill: var(--error) }
+
+/* JUGAR en sus estados */
+#jugar.modo-actualizar, #jugar.modo-error {
+  --boton-cara: var(--verde); --boton-luz: var(--verde-banda); --boton-sombra: var(--verde-hondo);
+  --marco-normal: var(--verde-luz); color: #141116;
+}
+#jugar.modo-bloqueado, #jugar.modo-mantenimiento {
+  --boton-cara: #4A4252; --boton-luz: #5E5466; --boton-sombra: #2E2834; --marco-normal: #6E6377;
+  color: var(--txt2); font: 600 22px/1 var(--f-txt); letter-spacing: 0; text-transform: none;
+}
+.compacto #jugar.modo-bloqueado, .compacto #jugar.modo-mantenimiento { font-size: 18px }
+.vertical #jugar.modo-bloqueado, .vertical #jugar.modo-mantenimiento { font-size: 36px }
+#jugar.modo-mantenimiento { --marco-normal: var(--aviso); color: var(--aviso) }
+#jugar.modo-mantenimiento .pix { fill: var(--aviso) }
+/* Jersey solo en JUGAR (y en el título del modpack): los demás estados van en Geist */
+#jugar.modo-actualizar, #jugar.modo-instalar, #jugar.modo-error { font: 600 32px/1 var(--f-txt); letter-spacing: 0; text-transform: none }
+.compacto #jugar.modo-actualizar, .compacto #jugar.modo-instalar, .compacto #jugar.modo-error { font-size: 26px }
+.vertical #jugar.modo-actualizar, .vertical #jugar.modo-instalar, .vertical #jugar.modo-error { font-size: 52px }
+#jugar.modo-instalar {
+  --boton-cara: #E6DEE9; --boton-luz: #FFFFFF; --boton-sombra: #A99BB3;
+  --marco-normal: #FFFFFF; color: #141116;
+}
+#jugar.modo-progreso, #jugar.modo-cola {
+  --boton-cara: #3A3340; --boton-luz: #55495E; --boton-sombra: #241F29;
+  --marco-normal: var(--b-sel); color: var(--blanco);
+  font: 600 28px/1 var(--f-txt); letter-spacing: 0; text-transform: none; position: relative;
+}
+.compacto #jugar.modo-progreso, .compacto #jugar.modo-cola { font-size: 22px }
+.vertical #jugar.modo-progreso, .vertical #jugar.modo-cola { font-size: 44px }
+#jugar .relleno { position: absolute; left: 0; top: 0; bottom: 0; background: var(--verde-hondo); pointer-events: none }
+#jugar.instalando .relleno { background: #6E6377 }
+#jugar.modo-progreso > :not(.relleno):not(.marco-pixel):not(.mk) { position: relative }
+
+/* marcas en las tarjetas */
+.cara.no-instalado .arte { filter: grayscale(.6) brightness(.7) }
+.marcas { position: absolute; top: calc(var(--p)*3); left: calc(var(--p)*3); z-index: 3; display: flex; gap: var(--p); pointer-events: none }
+.marcas .ranura { position: relative; flex: none; width: calc(var(--p)*7); height: calc(var(--p)*7) }
+.marca {
+  --tb: calc(var(--p)*7); --c: var(--blanco);
+  position: absolute; left: 0; top: 0; width: var(--tb); height: var(--tb); z-index: 1;
+  display: flex; align-items: flex-start; overflow: hidden; white-space: nowrap; pointer-events: none; text-align: left;
+  background: var(--c); color: #141116; box-shadow: 0 var(--p) 0 var(--sombra);
+  transition: width .12s steps(4, end) .2s, height .12s steps(4, end) .2s, z-index 0s .32s;
+}
+.marca.act { --c: var(--verde) }
+.marca.mant { --c: var(--aviso) }
+.marca .tip-ico { flex: none; width: var(--tb); height: var(--tb); display: grid; place-items: center; pointer-events: auto }
+.marca .pix { fill: #141116 }
+.marca:hover { width: calc(var(--tb) + var(--tw, 0px)); z-index: 3; transition: width .12s steps(4, end), height .12s steps(4, end), z-index 0s }
+.marca.varias:hover { height: calc(var(--p)*18) }
+.marca .tip-txt { flex: none; display: flex; flex-direction: column; width: var(--tw, 0px); padding: 0 calc(var(--p)*3) 0 0; font: 500 14px var(--f-txt) }
+.marca .tip-txt span { overflow: hidden; text-overflow: ellipsis }
+.marca .l1 { line-height: calc(var(--p)*7) }
+.marca .l2 { font-weight: 400; line-height: calc(var(--p)*5) }
+.marca .l3 { font-weight: 400; font-size: 12px; line-height: calc(var(--p)*4) }
+@media (prefers-reduced-motion: reduce) {
+  .marca { transition: width 0s .2s, height 0s .2s, z-index 0s .2s }
+  .marca:hover { transition: none }
+}
+/* en Todos la tarjeta es chica: la etiqueta sale debajo de la fila (y del corazón), completa y sin mover los iconos */
+.tarjeta-juego .marcas { right: calc(var(--p)*3) }
+.tarjeta-juego .ranura, .tarjeta-juego .marca { position: static }
+.tarjeta-juego .marca, .tarjeta-juego .marca:hover { width: var(--tb); height: var(--tb); overflow: visible; transition: none }
+.tarjeta-juego .marca .tip-txt {
+  position: absolute; left: 0; right: 0; top: calc(var(--p)*8); width: auto; padding: var(--p) calc(var(--p)*2); white-space: normal;
+  background: var(--c); box-shadow: 0 var(--p) 0 var(--sombra); z-index: 1; visibility: hidden; transition: visibility 0s .2s;
+}
+.compacto .tarjeta-juego .marca .tip-txt { top: calc(var(--p)*12) }
+.tarjeta-juego .marca:hover .tip-txt { visibility: visible; z-index: 2; transition: none }
+.tarjeta-juego .marca .tip-txt span { overflow: visible; line-height: calc(var(--p)*5) }
+/* el icono bajo el cursor manda: los demás se cierran al instante (el retraso solo vale al salir a la nada) */
+.marcas:has(.marca:hover) .marca:not(:hover) { width: var(--tb); height: var(--tb); z-index: 1; transition: none }
+.tarjeta-juego .marcas:has(.marca:hover) .marca:not(:hover) .tip-txt { visibility: hidden; transition: none }
+.barra-desc { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--p) * 2); z-index: 3; background: rgba(20, 17, 22, .7) }
+.barra-desc i { display: block; height: 100%; width: 0; background: var(--verde) }
+.barra-desc.instalar i { background: var(--blanco) }
+.barra-desc.error i { background: var(--error) }
+.desc-pct {
+  flex: none; height: calc(var(--p) * 7); line-height: calc(var(--p) * 7); min-width: calc(var(--p) * 24); text-align: center; padding: 0 calc(var(--p) * 2);
+  font-family: var(--f-mono); font-size: 14px; font-weight: 500; background: rgba(20, 17, 22, .8); color: var(--blanco);
+}
+.desc-pct.error { color: var(--error) }
+
+/* pantalla de actualizar / instalar */
+#descarga { position: absolute; inset: 0; z-index: 9 }
+#descarga[hidden] { display: none }
+.centro-carga.cdesc .desc-estado { font: 600 24px/1.2 var(--f-txt) }
+.compacto .centro-carga.cdesc .desc-estado { font-size: 20px }
+.centro-carga.cdesc .cuerpo-fallo { max-width: 640px; font-size: var(--t-cuerpo); color: var(--txt2) }
+.centro-carga img.ico-fallo { width: 64px; height: 64px; margin: 32px 0 }
+.avance .pct.tenue { color: var(--txt3) }
+.borde.verde path.av-b { stroke: var(--verde) }
+.borde.amarillo path.av-b { stroke: var(--aviso); stroke-dashoffset: 0; transition: none }
+.borde.amarillo path:not(.av-b) { display: none }
+.centro-carga .mant-cuenta { font: 600 24px/1.2 var(--f-txt); color: var(--blanco); margin: 0 }
+.centro-carga .mant-fecha { font: 400 14px/1.4 var(--f-txt); color: var(--txt2); margin: 0 }
+.borde.blanco path.av-b { stroke: var(--blanco) }
+.borde.blanco path:not(.av-b) { stroke: rgba(247, 243, 245, .12) }
+.borde.fallo path.av-b { stroke: var(--error); transition: stroke .16s }
+#descarga .segundo { position: absolute; padding: 0; display: grid; place-items: center }
+#descarga .lbl { position: absolute; text-align: center; font-size: 14px; color: var(--txt2) }
+#descarga .desc-izq { position: absolute; left: 80px; bottom: 48px; display: flex; gap: 12px }
+.compacto #descarga .desc-izq { left: 40px; bottom: 32px }
+#descarga .desc-botones { position: absolute; left: 0; right: 0; display: flex; justify-content: center; gap: 12px }
+.h2-lanz, .centro-carga h2.lanz { font: 600 40px/1.1 var(--f-txt) }
+.centro-carga img.banner-carga { width: auto; height: auto; max-width: min(640px, 80%); max-height: 180px; object-fit: contain }
+.compacto .centro-carga img.banner-carga { max-height: 120px }
+.arte > .emblema.corona { width: 96px; height: 96px }
+.compacto .centro-carga h2.lanz { font-size: 32px }
+.centro-carga h2.lanz-ob { font: 600 32px/1.2 var(--f-txt) }
+.compacto .centro-carga h2.lanz-ob { font-size: 26px }
+#descarga.launcher .velo { background: var(--negro) }
+.centro-carga .dialogo-botones { justify-content: center; margin-top: 16px }
+
+/* indicador en la cabecera */
+.reloj .bt.indicador { width: 232px; height: 52px; justify-content: flex-start; gap: 10px; padding: 0 16px }
+.compacto .reloj .bt.indicador { height: 44px }
+.indicador .txt { flex: 1; min-width: 0; display: flex; gap: 8px; white-space: nowrap; text-align: left; font: 400 var(--t-mono)/1 var(--f-mono) }
+.indicador .nom { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis }
+.indicador .pct { flex: none }
+/* vaivén de la flecha: 1 píxel del arte arriba y abajo; en el punto más bajo queda 1 píxel libre sobre el carril, a saltos (nunca fracciones) */
+@keyframes vaiven { 0%, 49.99% { transform: translateY(calc(var(--p) * -2)) } 50%, 100% { transform: translateY(calc(var(--p) * -1)) } }
+.indicador .pix.vaiven { animation: vaiven .8s linear infinite }
+@media (prefers-reduced-motion: reduce) { .indicador .pix.vaiven { animation: none } }
+.indicador .chip { padding: 2px 8px; font: 500 13px/1.2 var(--f-mono) }
+.indicador .carril { position: absolute; left: 16px; right: 16px; bottom: calc(var(--p) * 3); height: var(--p); background: rgba(247, 243, 245, .16) }
+.indicador .carril b { display: block; height: 100%; width: 0; background: var(--verde) }
+.indicador.blanco .carril b { background: var(--blanco) }
+.indicador.error .carril b { background: var(--error) }
+.reloj .bt.act-launcher .pix { fill: var(--verde) }
+
+/* notificaciones abajo a la derecha */
+#notis { position: absolute; right: 32px; z-index: 11; display: flex; flex-direction: column-reverse; gap: 8px; pointer-events: none }
+.compacto #notis { right: 24px }
+.noti {
+  --c: var(--blanco); display: flex; gap: 12px; align-items: center; padding: 12px 20px 12px 16px; min-width: 240px;
+  background: var(--sup2); box-shadow: 0 var(--p) 0 var(--sombra), inset calc(var(--p) * 2) 0 var(--c);
+}
+.noti.verde { --c: var(--verde) }
+.noti.rosa { --c: var(--rosa) }
+.noti.error { --c: var(--error) }
+.noti .ic { flex: none; width: calc(var(--p) * 7); height: calc(var(--p) * 7); display: grid; place-items: center; background: var(--c); margin-left: calc(var(--p) * 2) }
+.noti .ic .pix { fill: #141116 }
+.noti .ic.png { background: none }
+.noti .ic img { width: 32px; height: 32px }
+.noti b { display: block; font-weight: 600; font-size: 16px; line-height: 1.25 }
+.noti small { display: block; font-size: 14px; color: var(--txt2); line-height: 1.25 }
+
+/* desinstalar */
+.bt.peligro {
+  --boton-cara: #5A2A33; --boton-luz: #8A4450; --boton-sombra: #3A1A21;
+  --marco-normal: var(--error); color: var(--blanco);
+}
+.casilla { display: flex; align-items: center; gap: 12px; text-align: left; font-size: var(--t-cuerpo); padding: 4px 0 }
+.casilla .caja {
+  flex: none; width: calc(var(--p) * 8); height: calc(var(--p) * 8); padding: var(--p); display: grid; place-items: center;
+  background: var(--negro); box-shadow: inset 0 0 0 var(--p) var(--b-sel);
+  clip-path: polygon(var(--p) 0, calc(100% - var(--p)) 0, calc(100% - var(--p)) var(--p), 100% var(--p), 100% calc(100% - var(--p)), calc(100% - var(--p)) calc(100% - var(--p)), calc(100% - var(--p)) 100%, var(--p) 100%, var(--p) calc(100% - var(--p)), 0 calc(100% - var(--p)), 0 var(--p), var(--p) var(--p));
+}
+.casilla .caja .pix { fill: var(--blanco); visibility: hidden }
+.casilla[aria-checked=true] .caja { background: var(--error); box-shadow: inset 0 0 0 var(--p) var(--error) }
+.casilla[aria-checked=true] .caja .pix { visibility: visible }
+.casilla:focus-visible .caja { box-shadow: inset 0 0 0 var(--p) var(--rosa-luz) }
+.casilla small { display: block; font-size: var(--t-etq); color: var(--txt2) }
+.dialogo.t-geist h2 { font: 600 32px/1.2 var(--f-txt) }
+.compacto .dialogo.t-geist h2 { font-size: 26px }
+.dialogo p.tenue { margin: 0 }
+
+/* pestañas «Selector de versión»: fila con fin en verde */
+.menu .item .fin.verde { color: var(--verde-luz) }
+#descarga [hidden] { display: none !important }
+
+/* tooltip expandible: el icono se abre hacia la derecha con su nombre (pasos enteros, --tw múltiplo de 6) */
+.tip { --tb: calc(var(--p) * 7); width: var(--tb); display: flex; align-items: center; overflow: hidden; white-space: nowrap; transition: width .18s steps(6, end) }
+.tip:hover, .tip:focus-visible { width: calc(var(--tb) + var(--tw, 0px)) }
+.tip-ico { flex: none; width: var(--tb); align-self: stretch; display: grid; place-items: center }
+.tip-txt { flex: none; padding-right: calc(var(--p) * 3); font: 500 14px/1 var(--f-txt) }
+.fav-marca.tip { --tb: 32px; flex-direction: row-reverse; top: 10px; right: 10px; width: var(--tb); height: 32px; background: transparent }
+.fav-marca.tip:hover, .fav-marca.tip:focus-visible { width: calc(var(--tb) + var(--tw, 0px)); background: rgba(20, 17, 22, .86) }
+.fav-marca .tip-ico img { width: 32px; height: 32px }
+.fav-marca .tip-txt { padding: 0 0 0 calc(var(--p) * 3) }
+.reloj .bt.tip { --tb: 52px; width: var(--tb); padding: 0; gap: 0; justify-content: flex-start }
+.compacto .reloj .bt.tip { --tb: 44px }
+.reloj .bt.tip:hover, .reloj .bt.tip:focus-visible { width: calc(var(--tb) + var(--tw, 0px)) }
+.reloj .bt.tip .tip-ico { height: 100% }
+.reloj .bt.tip .tip-txt { color: var(--blanco) }
+@media (prefers-reduced-motion: reduce) { .tip { transition: none } }
+/* Con imagen, el banner se ve entero; el nombre queda solo para lectores de pantalla. */
+.banner-modpack.con-imagen { height: 150px; padding: 0 }
+.banner-modpack.con-imagen > img { z-index: 0; object-fit: contain }
+.banner-modpack.con-imagen::before { display: none }
+#detalle .banner-modpack.con-imagen h2 { position: absolute; opacity: 0 }
+.compacto .banner-modpack.con-imagen { height: 88px }

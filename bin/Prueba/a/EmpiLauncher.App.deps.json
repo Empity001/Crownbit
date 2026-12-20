@@ -1,0 +1,39 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v10.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v10.0": {
+      "EmpiLauncher.App/1.0.0": {
+        "dependencies": {
+          "EmpiLauncher.Ipc": "1.0.0"
+        },
+        "runtime": {
+          "EmpiLauncher.App.dll": {}
+        }
+      },
+      "EmpiLauncher.Ipc/1.0.0": {
+        "runtime": {
+          "EmpiLauncher.Ipc.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      }
+    }
+  },
+  "libraries": {
+    "EmpiLauncher.App/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "EmpiLauncher.Ipc/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    }
+  }
+}
