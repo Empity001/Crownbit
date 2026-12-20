@@ -24,26 +24,35 @@ async function gone(pid, ms, isAlive) {
 }
 
 /**
- * Asks the game to close (on Windows: WM_CLOSE, what the window's X does, so Minecraft saves), and forces it only if it has not gone
- * after `gracefulMs`, or if it has no window to ask.
+ * Asks the game to close (on Windows: WM_CLOSE, what the window's X does, so Minecraft saves the world) and waits. It NEVER forces on its
+ * own: if the game has no window yet it keeps asking, and if it has not gone after `gracefulMs` it says so, for the player to decide.
+ * `force` is that decision (the player chose to lose what was not saved).
  * @returns {Promise<{ gone: boolean, forced: boolean }>}
  */
-async function terminate(child, { gracefulMs = 15000, forceMs = 5000, exec = run, isAlive = alive, platform = process.platform } = {}) {
+async function terminate(child, { force = false, gracefulMs = 15000, forceMs = 5000, retryMs = 1000, exec = run, isAlive = alive, platform = process.platform } = {}) {
     const pid = child.pid
-    let asked = false
-    try {
-        if (platform === 'win32') await exec('taskkill', ['/PID', String(pid)])
-        else child.kill('SIGTERM')
-        asked = true
-    } catch { /* no window to ask: force it */ }
-    if (asked && await gone(pid, gracefulMs, isAlive)) return { gone: true, forced: false }
-    try {
-        if (platform === 'win32') await exec('taskkill', ['/PID', String(pid), '/T', '/F'])
-        else child.kill('SIGKILL')
-    } catch {
-        try { child.kill('SIGKILL') } catch { /* already gone */ }
+    if (force) {
+        try {
+            if (platform === 'win32') await exec('taskkill', ['/PID', String(pid), '/T', '/F'])
+            else child.kill('SIGKILL')
+        } catch {
+            try { child.kill('SIGKILL') } catch { /* already gone */ }
+        }
+        return { gone: await gone(pid, forceMs, isAlive), forced: true }
     }
-    return { gone: await gone(pid, forceMs, isAlive), forced: true }
+    const end = Date.now() + gracefulMs
+    let asked = false
+    for (;;) {
+        if (!asked) {
+            try {
+                if (platform === 'win32') await exec('taskkill', ['/PID', String(pid)])
+                else child.kill('SIGTERM')
+                asked = true
+            } catch { /* no window to ask yet: try again */ }
+        }
+        if (await gone(pid, Math.max(0, Math.min(retryMs, end - Date.now())), isAlive)) return { gone: true, forced: false }
+        if (Date.now() >= end) return { gone: false, forced: false }
+    }
 }
 
 const recordPath = (dir) => path.join(dir, RECORD)

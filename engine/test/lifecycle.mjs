@@ -8,7 +8,7 @@ const alive = (pid) => { try { process.kill(pid, 0); return true } catch { retur
 const started = 'console.log("[00:00:01] [main/INFO]: Loading Minecraft 1.21.11 with Fabric Loader 0.16.9"); setInterval(() => {}, 1000)'
 const crashes = 'console.log("about to fail"); setTimeout(() => process.exit(3), 800)'
 
-const engine = await startEngine({ label: 'lifecycle', env: { EMPI_ENGINE_TEST: '1' } })
+const engine = await startEngine({ label: 'lifecycle', env: { EMPI_ENGINE_TEST: '1', EMPI_STOP_GRACE_MS: '1500' } })
 const phases = () => engine.events.filter((e) => e.event === 'game.state').map((e) => e.data.phase)
 try {
     await engine.call('distro.load')
@@ -25,8 +25,10 @@ try {
     const again = await engine.call('game.start', { mode: 'play' })
     check('a second start while running is refused', again.ok === false && again.error.code === 'running', JSON.stringify(again.error))
 
-    const stop = await engine.call('game.stop')
-    check('game.stop stops it', stop.ok && stop.result.stopped === true)
+    const asked = await engine.call('game.stop')
+    check('a game that ignores the request is not forced', asked.ok && asked.result.unresponsive === true && alive(pid), JSON.stringify(asked.result ?? asked.error))
+    const stop = await engine.call('game.stop', { force: true })
+    check('game.stop with the player\'s say-so stops it', stop.ok && stop.result.stopped === true)
     const exited = await engine.waitFor((e) => e.event === 'game.exit', 12000)
     check('game.exit says it was stopped by the player', exited != null && exited.data.stopped === true, JSON.stringify(exited?.data))
     await new Promise((r) => setTimeout(r, 600))

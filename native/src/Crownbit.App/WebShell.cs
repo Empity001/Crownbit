@@ -23,7 +23,7 @@ internal sealed class WebShell : Window
     };
     private static Launcher L => Launcher.Instance;
     private TrayIcon? _bandeja;
-    private bool _paginaLista, _cerrar, _ocultoPorJuego, _ocupado, _corriendo, _lanzando, _pararAlLanzar;
+    private bool _paginaLista, _cerrar, _ocultoPorJuego, _ocupado, _corriendo, _lanzando, _pararAlLanzar, _parando;
     private long _pidioCerrar;
 
     public WebShell()
@@ -55,6 +55,8 @@ internal sealed class WebShell : Window
         // only our own page runs in here, and only it may talk to the app
         core.NavigationStarting += (_, e) => { if (!e.Uri.StartsWith(Origen, StringComparison.OrdinalIgnoreCase)) e.Cancel = true; };
         core.NewWindowRequested += (_, e) => e.Handled = true;
+        core.AddWebResourceRequestedFilter(Fotos + "*", CoreWebView2WebResourceContext.Image);
+        core.WebResourceRequested += ServirCaptura;
         core.WebMessageReceived += async (_, e) =>
         {
             if (!e.Source.StartsWith(Origen, StringComparison.OrdinalIgnoreCase)) return;
@@ -278,11 +280,22 @@ internal sealed class WebShell : Window
     {
         _pidioCerrar = 0;
         if (modo == "bandeja") { _ocultoPorJuego = false; ABandeja(); return; }
-        await SalirDelTodoAsync();
+        await SalirDelTodoAsync(forzar: modo == "forzar");
     }
 
-    /// <summary>The download is left paused and Minecraft is closed (asked first, forced by the engine after 15 s); then the window goes.</summary>
-    private async Task SalirDelTodoAsync()
+    /// <summary>Asks Minecraft to close (it saves). False if it did not: the page asks the player whether to force it or keep waiting.</summary>
+    private async Task<bool> PararAsync(bool forzar = false, bool saliendo = false)
+    {
+        var r = await L.Client.CallAsync<JsonElement>("game.stop", new { force = forzar }, TimeSpan.FromSeconds(60));
+        if (!(r.TryGetProperty("unresponsive", out var u) && u.GetBoolean())) return true;
+        if (saliendo) _cerrar = false;
+        if (saliendo || !IsVisible) VolverDeBandeja();
+        Js("cbSinRespuesta", new { saliendo, forzado = forzar });
+        return false;
+    }
+
+    /// <summary>The download is left paused and Minecraft is closed (never forced without the player's say-so); then the window goes.</summary>
+    private async Task SalirDelTodoAsync(bool forzar = false)
     {
         if (_cerrar) return;
         _cerrar = true;
@@ -291,7 +304,7 @@ internal sealed class WebShell : Window
         Hide();
         _bandeja?.Hide();
         try { if (L.Connected) await L.Client.CallAsync("game.pause", timeout: TimeSpan.FromSeconds(60)); } catch (Exception ex) { App.Log("salir: pausa", ex); }
-        try { if (L.Connected) await L.Client.CallAsync("game.stop", timeout: TimeSpan.FromSeconds(40)); } catch (Exception ex) { App.Log("salir: stop", ex); }
+        try { if (L.Connected && !await PararAsync(forzar, saliendo: true)) return; } catch (Exception ex) { App.Log("salir: stop", ex); }
         Close();
     }
 
@@ -309,8 +322,8 @@ internal sealed class WebShell : Window
         {
             _bandeja = new TrayIcon();
             _bandeja.OpenRequested += () => VolverDeBandeja();
-            _bandeja.StopRequested += () => _ = Intentar(() => L.Client.CallAsync("game.stop"));
-            _bandeja.ExitRequested += () => _ = Intentar(SalirDelTodoAsync);
+            _bandeja.StopRequested += () => _ = Intentar(() => PararAsync());
+            _bandeja.ExitRequested += () => _ = Intentar(() => SalirDelTodoAsync());
         }
         _bandeja.Show(L.Game.Running ? "Crownbit: Minecraft en marcha" : "Crownbit", L.Game.Running, true);
         Hide();
@@ -349,18 +362,21 @@ internal sealed class WebShell : Window
     private void EnviarJuego() => Js("cbJuego", new
     {
         modo = L.Game.Mode, fase = L.Game.Phase, busy = L.Game.Busy, corriendo = L.Game.Running, pct = L.Game.Percent, texto = L.Game.Text,
-        rec = L.Game.Received, total = L.Game.Total, bps = L.Game.BytesPerSecond, id = L.SelectedId,
+        rec = L.Game.Received, total = L.Game.Total, bps = L.Game.BytesPerSecond,
+        id = L.Game.Phase is "running" or "stopping" ? L.Game.ServerId ?? L.SelectedId : L.SelectedId,
     });
 
     private async void AlCambiarJuego()
     {
         var antes = (_ocupado, _corriendo);
         (_ocupado, _corriendo) = (L.Game.Busy, L.Game.Running);
+        var seguia = _parando;   // "running" again after "stopping": it did not close, the launcher stays where the player is
+        _parando = L.Game.Phase == "stopping";
         EnviarJuego();
         if (L.Game.Phase != "running") _abriendo?.Retirar();   // closed, crashed or being stopped
         if (_ocupado) return;
         if (antes._ocupado && L.SelectedId is { } id) await Intentar(() => EnviarVersionAsync(id));
-        if (_corriendo && !antes._corriendo)
+        if (_corriendo && !antes._corriendo && !seguia)
         {
             await Task.Delay(1100); // the page shows "Minecraft is open" for a moment, then hides
             if (L.Game.Running && IsVisible) { _ocultoPorJuego = true; ABandeja(); await AvisarAperturaAsync(); }
@@ -491,7 +507,7 @@ internal sealed class WebShell : Window
             case "listo":   // every entrance of the page ends up here
                 var primera = !_paginaLista;
                 _paginaLista = true; Mostrar(); Js("cbArranque", true);   // the startup sound, now that the window is visible
-                if (primera && L.Game.Running) Js("cbYaAbierto", true);
+                if (primera && L.Game.Running) EnviarJuego();   // a Minecraft left open: say which one, with its way to close it
                 if (primera) { _ = Intentar(NotasAsync); _ = Intentar(BuscarAlArrancarAsync); _ = Intentar(CarasAsync); ConectarSteam(); }
                 break;
             case "cerrar": await CerrarAsync(S("modo")); break;
@@ -583,14 +599,14 @@ internal sealed class WebShell : Window
                     if (S("t") == "jugar") { _lanzando = true; _pararAlLanzar = false; }
                     await L.PrimaryActionAsync(S("t") == "instalar" ? "install" : "auto");
                     // Cancelar pressed before the engine had the request (choosing the modpack takes a moment): stop what just started
-                    if (S("t") == "jugar" && _pararAlLanzar) await L.Client.CallAsync("game.stop");
+                    if (S("t") == "jugar" && _pararAlLanzar) await PararAsync();
                 }
                 // the page is showing its loading screen: if nothing started, it has to take it down
                 finally { if (S("t") == "jugar") { _lanzando = false; await SiNoArrancoAsync(); } }
                 break;
             case "parar":
                 if (_lanzando) _pararAlLanzar = true;
-                await L.Client.CallAsync("game.stop");
+                await PararAsync(m.TryGetProperty("forzar", out var f) && f.GetBoolean());
                 break;
             case "cancelar":
             {
@@ -664,6 +680,8 @@ internal sealed class WebShell : Window
                 await L.Client.CallAsync("mods.set", new { serverId = Conocido(S("id")), path = m.GetProperty("ruta"), enabled = m.GetProperty("v").GetBoolean() });
                 break;
             case "carpeta": Carpeta(S("que"), S("id")); break;
+            case "galeria": EnviarGaleria(); break;
+            case "captura": Captura(S("que"), Conocido(S("id")), S("n")); break;
             case "buscarAct":
             {
                 var ok = await L.CheckUpdateAsync();
@@ -737,6 +755,85 @@ internal sealed class WebShell : Window
         };
         if (dir == null || !Directory.Exists(dir)) { Avisar("Todavía no está instalado."); return; }
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(dir) { UseShellExecute = true });
+    }
+
+    // ---- gallery ----------------------------------------------------------------------------------------------------
+
+    private const string Fotos = "https://capturas.crownbit.local/";   // /m/<id>/<file> thumbnail, /g/<id>/<file> full picture
+    private readonly SemaphoreSlim _miniaturas = new(2);
+
+    private async void ServirCaptura(object? sender, CoreWebView2WebResourceRequestedEventArgs e)
+    {
+        using var espera = e.GetDeferral();
+        var entorno = _web.CoreWebView2.Environment;
+        try
+        {
+            var partes = new Uri(e.Request.Uri).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString).ToArray();
+            if (partes is [var talla and ("m" or "g"), var id, var nombre] && L.Config is { } c && Galeria.Resolver(c.InstanceDirectory, Conocido(id), nombre) is { } ruta)
+            {
+                await _miniaturas.WaitAsync();
+                byte[] bytes;
+                try { bytes = await Task.Run(() => talla == "m" ? Galeria.Miniatura(ruta) : File.ReadAllBytes(ruta)); }
+                finally { _miniaturas.Release(); }
+                e.Response = entorno.CreateWebResourceResponse(new MemoryStream(bytes), 200, "OK",
+                    $"Content-Type: image/{(talla == "m" ? "jpeg" : "png")}\nCache-Control: max-age=31536000");
+                return;
+            }
+        }
+        catch (Exception ex) { App.Log("captura", ex); }
+        e.Response = entorno.CreateWebResourceResponse(null, 404, "Not Found", "");
+    }
+
+    /// <summary>One catalogue per modpack: all its profiles together, each in its own section, the most recent section first.</summary>
+    private void EnviarGaleria()
+    {
+        if (L.Config is not { } c) { Js("cbGaleria", Array.Empty<object>()); return; }
+        var packs = (L.Distro?.Servers ?? []).Where(s => s.ProfileOf == null).Select(p =>
+        {
+            var lista = p.Profiles?.List is { Count: > 1 } l ? l.Select(v => (v.Id, v.Name)).ToList() : [(p.Id, p.Name)];
+            var perfiles = lista.Select(v => (v.Id, v.Name, Fotos: Galeria.Listar(c.InstanceDirectory, v.Id)))
+                .Where(v => v.Fotos.Count > 0).OrderByDescending(v => v.Fotos[0].T).ToList();
+            return new
+            {
+                id = p.Id, nombre = p.Name, varios = lista.Count > 1, ultima = perfiles.Count > 0 ? perfiles[0].Fotos[0].T : DateTime.MinValue,
+                perfiles = perfiles.Select(v => new { id = v.Id, nombre = v.Name, fotos = v.Fotos.Select(f => new { n = f.N, v = f.V.ToString(), t = f.T.ToString("yyyy-MM-dd'T'HH:mm") }) }),
+            };
+        }).OrderByDescending(p => p.ultima);
+        Js("cbGaleria", packs);
+    }
+
+    /// <summary>What can be done with one capture. The page names it; the path is built and checked in Galeria.</summary>
+    private void Captura(string que, string id, string nombre)
+    {
+        if (L.Config is not { } c || Galeria.Resolver(c.InstanceDirectory, id, nombre) is not { } ruta)
+        {
+            Avisar("Esa captura ya no está.");
+            EnviarGaleria();
+            return;
+        }
+        switch (que)
+        {
+            case "copiar":
+                Clipboard.SetImage(Galeria.Imagen(ruta));
+                Avisar("Imagen copiada.");
+                break;
+            case "guardar":
+                var guardar = new Microsoft.Win32.SaveFileDialog { Filter = "Imagen PNG (*.png)|*.png", FileName = nombre, Title = "Guardar una copia" };
+                if (guardar.ShowDialog(this) != true) break;
+                if (!string.Equals(Path.GetFullPath(guardar.FileName), ruta, StringComparison.OrdinalIgnoreCase)) File.Copy(ruta, guardar.FileName, overwrite: true);
+                Avisar("Copia guardada.");
+                break;
+            case "carpeta":
+                System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{ruta}\"");
+                break;
+            case "borrar":
+                Galeria.APapelera(ruta);
+                var quedo = File.Exists(ruta);
+                Avisar(quedo ? "No pude eliminar la captura." : "Captura enviada a la Papelera.");
+                if (!quedo) Js("cbCapturaBorrada", new { id, n = nombre });
+                _ = Intentar(() => EnviarVersionAsync(id));
+                break;
+        }
     }
 
     /// <summary>The page is https: hand it the icon's bytes, whether the distribution points at http, https or a file.</summary>

@@ -251,20 +251,35 @@ test('a game left running by an earlier session is found, not opened twice, and 
     assert.deepEqual([status.phase, status.pid], ['running', pid])
     const again = await w.engine.call('game.start', { mode: 'play' })
     assert.equal(again.error?.code, 'running')
-    assert.equal((await w.call('game.stop')).stopped, true)
+    // the stand-in ignores the polite request: nothing is forced until the player says so
+    assert.deepEqual(await w.call('game.stop'), { stopped: false, unresponsive: true })
+    assert.equal(alive(pid), true)
+    assert.equal((await w.call('game.status')).phase, 'running')
+    assert.equal((await w.call('game.stop', { force: true })).stopped, true)
     assert.equal(alive(pid), false)
     assert.equal((await w.call('game.status')).phase, 'idle')
     assert.equal(w.read(w.files.launched), 'x')
 })
 
-test('closing Minecraft asks first and forces only if it does not leave', async () => {
+test('closing Minecraft asks and never forces on its own', async () => {
     const calls = []
-    const polite = await gameproc.terminate({ pid: 7 }, { platform: 'win32', exec: async (_f, args) => calls.push(args.join(' ')), isAlive: () => false })
+    const exec = async (_f, args) => { calls.push(args.join(' ')); if (args.includes('/F')) up = false }
+    let up = false
+    const polite = await gameproc.terminate({ pid: 7 }, { platform: 'win32', exec, isAlive: () => up })
     assert.deepEqual([polite, calls], [{ gone: true, forced: false }, ['/PID 7']])
     calls.length = 0
-    let up = true
-    const forced = await gameproc.terminate({ pid: 7 }, { platform: 'win32', gracefulMs: 200, exec: async (_f, args) => { calls.push(args.join(' ')); if (args.includes('/F')) up = false }, isAlive: () => up })
-    assert.deepEqual([forced, calls], [{ gone: true, forced: true }, ['/PID 7', '/PID 7 /T /F']])
+    up = true
+    const stuck = await gameproc.terminate({ pid: 7 }, { platform: 'win32', gracefulMs: 200, retryMs: 50, exec, isAlive: () => up })
+    assert.deepEqual([stuck, calls], [{ gone: false, forced: false }, ['/PID 7']])
+    // no window to ask: it keeps asking, and still does not force
+    calls.length = 0
+    const windowless = await gameproc.terminate({ pid: 7 }, { platform: 'win32', gracefulMs: 200, retryMs: 50, isAlive: () => true, exec: async (_f, args) => { calls.push(args.join(' ')); throw new Error('no window') } })
+    assert.equal(windowless.gone, false)
+    assert.ok(calls.length > 1 && calls.every((c) => c === '/PID 7'), calls.join(' | '))
+    // only the player's choice forces
+    calls.length = 0
+    const forced = await gameproc.terminate({ pid: 7 }, { platform: 'win32', force: true, exec, isAlive: () => up })
+    assert.deepEqual([forced, calls], [{ gone: true, forced: true }, ['/PID 7 /T /F']])
 })
 
 test('a recorded process is only recognised if it is the same one', async (t) => {

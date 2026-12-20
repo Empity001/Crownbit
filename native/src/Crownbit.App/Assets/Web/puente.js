@@ -23,10 +23,58 @@ if (window.__cb) {
 
   /* Jugar / Instalar / Actualizar: lo hace el motor */
   const lanzarProto = lanzar; /* la pantalla de carga del prototipo */
-  let mcAbierto = false; /* un Minecraft que ya corría (de otra sesión) */
-  window.cbYaAbierto = () => { mcAbierto = true; notificar('Minecraft ya está abierto', 'No hace falta abrirlo otra vez', 'rosa'); };
+  /* Jugar otro modpack con Minecraft abierto: hay que cerrar el actual (normal, guardando) y esperar a que termine */
+  let preguntaJuego = null; /* el diálogo sobre el juego abierto: se quita solo si Minecraft se cierra */
+  const nombreDe = (j, v) => j.versiones.length > 1 ? `${j.nombre} ${v.nombre}` : j.nombre;
+  const dialogoCambiar = (j, v) => {
+    SON.aviso();
+    dialogoNuevo(`Tienes que cerrar ${jugando.nombre} para jugar ${nombreDe(j, v)}`,
+      h('p', {}, 'Minecraft se cierra como siempre, guardando tu mundo. Cuando termine, abro el otro.'),
+      h('div', { class: 'dialogo-botones' },
+        boton({ class: 'primario', onclick: () => {
+          cerrarDialogo();
+          if (!jugando) { lanzar(j.id); return; }
+          jugando.despues = { id: j.id, vid: v.id };
+          nativo({ t: 'parar' });
+          if (carga) pintarJuego(); else volverAJuego();
+        } }, 'Cerrar y jugar'),
+        boton({ onclick: () => cerrarDialogo() }, 'Seguir jugando')));
+    preguntaJuego = dialogo;
+  };
+  window.cbSinRespuesta = d => {
+    const despues = jugando?.despues || null;
+    if (jugando) { jugando.despues = null; pintarJuego(); }
+    cerrarDialogo(); SON.error();
+    const seguir = forzar => () => {
+      cerrarDialogo();
+      if (jugando) jugando.despues = despues;
+      nativo(d.saliendo ? { t: 'cerrar', modo: forzar ? 'forzar' : 'cerrar' } : { t: 'parar', forzar });
+      pintarJuego();
+    };
+    dialogoNuevo('Minecraft no responde',
+      h('p', {}, `${jugando?.nombre || 'Minecraft'} todavía no se cierra. Puede que siga guardando. Si lo fuerzas, puedes perder el avance que no se haya guardado.`),
+      h('div', { class: 'dialogo-botones' },
+        boton({ class: 'primario', onclick: seguir(false) }, 'Seguir esperando'),
+        boton({ class: 'peligro', onclick: seguir(true) }, 'Forzar cierre')));
+    preguntaJuego = dialogo;
+  };
+  const juegoCerrado = () => {
+    const despues = jugando.despues;
+    jugando = null; viendo = false;
+    if (dialogo && dialogo === preguntaJuego) cerrarDialogo();
+    if (carga && carga.real) cerrarJuego();
+    pintarCab(); actualizarBarra();
+    if (despues) setTimeout(() => { estado.version[despues.id] = despues.vid; actualizarBarra(); lanzar(despues.id); }, 600);
+  };
+  const volverProto = window.cbVolver;
+  window.cbVolver = m => { if (!m?.rapido) viendo = false; volverProto(m); }; /* al reabrir, primero lo que se está jugando */
   lanzar = (id, opciones) => {
-    if (mcAbierto) { SON.error(); avisar('Minecraft ya está abierto'); return; }
+    if (jugando) {
+      if (carga && !carga.listo || dialogo) return;
+      const otro = juego(id);
+      if (jugando.vid === version(otro).id) { volverAJuego(); return; }
+      if (!['bloqueado', 'mantenimiento'].includes(modoJugar(otro))) { dialogoCambiar(otro, version(otro)); return; }
+    }
     const j = juego(id), bajando = descDe(j, version(j));
     if (bajando) { if (bajando.estado === 'pausa') reanudarDescarga(bajando); abrirVistaDesc(bajando, rectJugar()); return; }
     if (!version(j).instalada) { iniciarDescarga(j); return; }
@@ -75,7 +123,7 @@ if (window.__cb) {
   setInterval(() => { /* los mundos crecen con el juego abierto */
     const j = estado.detalle && juego(estado.foco); if (!j || j.quitado) return;
     const v = version(j);
-    if (mcAbierto || (carga && carga.real) || descDe(j, v)?.estado === 'activa') pedirDisco(v.id);
+    if (jugando || (carga && carga.real) || descDe(j, v)?.estado === 'activa') pedirDisco(v.id);
   }, 5000);
   irAVerificar = id => { const j = juego(id) || actual(); if (j) enviar({ t: 'reparar', host: j.id, id: version(j).id }); };
 
@@ -90,22 +138,23 @@ if (window.__cb) {
   const buscarVersion = id => { for (const j of JUEGOS) { const v = j.versiones.find(v => v.id === id); if (v) return [j, v]; } return []; };
   const quitarDesc = d => { DESCS.splice(DESCS.indexOf(d), 1); if (vistaDesc && vistaDesc.d === d) { esperaCursor(false); cerrarVista(false); } };
   window.cbJuego = g => {
-    if (!g.corriendo) mcAbierto = false;
-    const [j, v] = buscarVersion(g.id); if (!j) return;
+    const [j, v] = buscarVersion(g.id);
+    /* mientras se cierra sigue siendo «jugando»: si no responde, vuelve a estar en marcha */
+    const abierto = g.corriendo || (g.fase === 'stopping' && !!jugando);
+    if (abierto && j) jugando = { id: j.id, vid: v.id, nombre: nombreDe(j, v), cerrando: !g.corriendo, despues: jugando?.despues || null };
+    else if (!abierto && !g.busy && jugando) { juegoCerrado(); return; }
+    if (!j) return;
     if (carga && carga.motor && !carga.listo) { /* Jugar en marcha */
       if (carga.vid !== v.id) return;
-      if (g.corriendo) { carga.fin(); return; }
+      if (g.corriendo) { viendo = false; carga.fin(); return; }
       if (g.busy && g.fase === 'launching') { carga.visto = true; carga.poner(g.pct / 100, g.texto); return; }
       if (g.busy && g.fase !== 'stopping') { esperaCursor(false); quitarCarga(); volverUI(); } /* antes hay que actualizar o reparar */
       else { if (!g.busy && carga.visto) cancelarCarga(false); return; }
     }
-    if (g.corriendo) {
-      if (carga) return;
+    if (abierto) {
+      if (carga) { pintarJuego(); return; }
       DESCS.filter(d => d.real).forEach(quitarDesc); quitarVistaYa();
-      UI.forEach(s => { $(s).getAnimations().forEach(a => a.cancel()); $(s).inert = true; $(s).style.visibility = 'hidden'; });
-      const c = carga = { id: j.id, real: true, r: rectJugar(), velo: h('div'), capa: $('#carga'), t: null, listo: true };
-      c.capa.hidden = false; ocultarLauncher(c);
-      UI.forEach(s => { $(s).style.visibility = ''; });
+      if (viendo) { pintarCab(); actualizarBarra(); } else volverAJuego();
       return;
     }
     if (carga && carga.real) cerrarJuego();

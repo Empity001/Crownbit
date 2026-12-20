@@ -732,7 +732,7 @@ function register(handlers, state) {
             child.stderr.removeListener('data', onGameError)
             child.stdout.resume()
             child.stderr.resume()
-            setPhase('running', 'play', { pid: child.pid })
+            if (game.stopping == null) setPhase('running', 'play', { pid: child.pid })
         }
         const start = Date.now()
         const onOutput = (data) => {
@@ -821,18 +821,26 @@ function register(handlers, state) {
         })().catch((err) => log().warn('Unable to look for a running game.', err)))
     }
 
-    /** Asks Minecraft to close so it saves, forces it if it does not; only the process this launcher opened. */
-    function stopGame() {
+    /**
+     * Asks Minecraft to close so it saves; only the process this launcher opened. It is never forced unless the player said so (`force`):
+     * if it does not close, the answer is { unresponsive: true } and the game keeps counting as running.
+     */
+    function stopGame(force = false) {
         const child = game.proc
         if (child == null) return refreshPackStatus().catch(() => {}).then(() => ({ stopped: false }))
         return (game.stopping ??= (async () => {
             game.stopRequested = true
             setPhase('stopping', 'play', { pid: child.pid })
             emit('game.progress', { stage: 'stop', text: TEXT.stopping, percent: 0 })
-            const result = await gameproc.terminate(child, { gracefulMs: Number(process.env.EMPI_STOP_GRACE_MS) || 15000 })
-            if (!result.gone) log().error('Minecraft did not end after being forced to.')
+            const result = await gameproc.terminate(child, { force, gracefulMs: Number(process.env.EMPI_STOP_GRACE_MS) || 15000 })
+            if (!result.gone && !finalized.has(child)) {
+                log().warn('Minecraft has not closed; waiting for the player to decide.', { forced: result.forced })
+                game.stopRequested = false
+                setPhase('running', 'play', { pid: child.pid })
+                return { stopped: false, unresponsive: true }
+            }
             // the process's own 'close' usually gets here first; this covers one that never reports it
-            else await new Promise((resolve) => setTimeout(resolve, 300))
+            await new Promise((resolve) => setTimeout(resolve, 300))
             finalizeGame(child, 'was stopped')
             return { stopped: true, forced: result.forced }
         })().finally(() => { game.stopping = null }))
@@ -945,8 +953,7 @@ function register(handlers, state) {
         }
         if (game.proc != null) {
             if (game.phase !== 'launching') return { cancelled: false }
-            await stopGame()
-            return { cancelled: true }
+            return { cancelled: (await stopGame()).stopped }
         }
         const id = serverId || core().ConfigManager.getSelectedServer()
         if (pending().read(id) == null) { game.pendingJava = null; return { cancelled: false } }
@@ -1061,10 +1068,10 @@ function register(handlers, state) {
     })
 
     // With a download or a launch in progress and no game yet, "stop" means cancel it.
-    handlers.set('game.stop', async () => {
+    handlers.set('game.stop', async ({ force = false } = {}) => {
         await adoptRunningGame()
         if (game.proc == null && game.op && !game.op.closing) return { stopped: (await cancel()).cancelled }
-        return stopGame()
+        return stopGame(force === true)
     })
 
     // Test hook (engine/test/lifecycle.mjs): runs the real launch bookkeeping around a stand-in process instead of Minecraft,

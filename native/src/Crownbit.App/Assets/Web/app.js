@@ -635,11 +635,11 @@ function geo() {
   const jw = c ? 256 : 320, vw = Math.max(c ? 176 : 220, Math.ceil(largo * (c ? 8.4 : 9.6)) + (c ? 72 : 104)), t = alto;
   const jx = (W - jw) / 2;
   const vx = jx - 16 - vw, favx = jx + jw + 16;
-  const par = vw - 16 - t * 2; /* lo que falta a la derecha para que la barra quede centrada */
+  const par = Math.max(0, vw - 32 - t * 3); /* lo que falta a la derecha para que la barra quede centrada */
   const botones = {
     novedades: { x: vx - 48 - t, w: t },
     version: { x: vx, w: vw }, jugar: { x: jx, w: jw }, favorito: { x: favx, w: t },
-    todos: { x: favx + t + 48 + par, w: t }, ajustes: { x: favx + t * 2 + 64 + par, w: t }
+    todos: { x: favx + t + 48 + par, w: t }, galeria: { x: favx + t * 2 + 64 + par, w: t }, ajustes: { x: favx + t * 3 + 80 + par, w: t }
   };
   for (const b of Object.values(botones)) { b.y = ybar; b.h = alto; }
   const top = c ? 88 : 136, pw = Math.min(1440, W - 2 * m);
@@ -651,17 +651,17 @@ function geo() {
     panel: { x: Math.round((W - pw) / 2), y: top, w: pw, h: ybar - (c ? 24 : 32) - top }
   };
 }
-/* monitor en vertical: tarjeta grande, JUGAR debajo y los cuatro botones al pie */
+/* monitor en vertical: tarjeta grande, JUGAR debajo y los botones de sección al pie */
 function geoVertical() {
   const m = 40, bw = Math.round(Math.min(W * .66, (H - 800) / 1.2)), bh = Math.round(bw * 1.2);
-  const cy = Math.round(H * .43), jy = cy + bh / 2 + 56, pie = H - 176, t = 112, hueco = Math.round((W - 2 * m - t * 3) / 2);
+  const cy = Math.round(H * .43), jy = cy + bh / 2 + 56, pie = H - 176, t = 112, hueco = Math.round((W - 2 * m - t * 4) / 3);
   const bx = (W - bw) / 2;
   const botones = {
     jugar: { x: bx, w: bw, y: jy, h: 120 },
     version: { x: bx, w: bw - 96 - 16, y: jy + 144, h: 80 },
     favorito: { x: bx + bw - 96, w: 96, y: jy + 144, h: 80 }
   };
-  ['novedades', 'todos', 'ajustes'].forEach((n, i) => botones[n] = { x: m + i * (t + hueco), w: t, y: pie, h: t });
+  ['novedades', 'todos', 'galeria', 'ajustes'].forEach((n, i) => botones[n] = { x: m + i * (t + hueco), w: t, y: pie, h: t });
   return {
     m, ybar: jy, botones, bw, bh, cy,
     saltos: [0, Math.round(bw * .94 + 24), Math.round(bw * 1.8)], ev: .85, giro: 24,
@@ -699,9 +699,10 @@ function pintarCab() {
   elHora = h('div', { class: 'hora' }); elFecha = h('small');
   const bSon = boton({ 'aria-label': sonido ? 'Silenciar' : 'Activar sonido', 'aria-pressed': String(!sonido), id: 'b-sonido', onclick: () => ponerSonido(!sonido) }, ico(sonido ? 'ui/sonido' : 'ui/silencio'));
   const ind = DESCS.length && !vistaDesc && !pantallaLauncher ? indicadorDesc() : null;
+  const enJuego = jugando && !carga ? boton({ class: 'en-juego', 'aria-label': `Jugando ${jugando.nombre}. Ver o cerrar Minecraft`, onclick: volverAJuego }, ico('ui/jugar', 'ico2'), h('span', {}, `Jugando ${jugando.nombre}`)) : null;
   $('#cab').replaceChildren(
     h('div', { class: 'quien' }, marcoAv, h('div', {}, h('b', {}, estado.cuenta || 'Sin sesión'), h('small', {}, estado.cuenta ? (window.etiquetaCuenta?.(estado.cuenta) || 'Cuenta de Microsoft') : 'Añade una cuenta en Ajustes'))),
-    h('div', { class: 'reloj' }, ind, elHora, elFecha, botonLauncher(), bSon, h('span', { class: 'hueco', 'aria-hidden': 'true' }))); /* hueco: ahí va el botón de 3 puntos (#ventana) */
+    h('div', { class: 'reloj' }, enJuego, ind, elHora, elFecha, botonLauncher(), bSon, h('span', { class: 'hueco', 'aria-hidden': 'true' }))); /* hueco: ahí va el botón de 3 puntos (#ventana) */
   reloj();
 }
 function reloj() {
@@ -1118,6 +1119,7 @@ function pintarBarra() {
   poner('jugar', boton({ id: 'jugar', onclick: jugar }, iconoEmpi('jugar'), 'Jugar'), '');
   poner('favorito', boton({ class: 'mosaico', onclick: () => actual() && favorito(actual().id) }), VERTICAL ? '' : 'Favorito');
   mosaico('todos', 'Todos', iconoEmpi('biblioteca', 'cerrado'));
+  mosaico('galeria', 'Galería', iconoEmpi('galeria', 'cerrado'));
   mosaico('ajustes', 'Ajustes', iconoEmpi('ajustes', 'cerrado'));
   actualizarBarra();
 }
@@ -1255,6 +1257,7 @@ function menuJuego(id, e) {
     { texto: 'Versión', icono: 'ui/version', sub: itemsVersion(j) },
     { texto: j.fav ? 'Quitar favorito' : 'Favorito', icono: j.fav ? 'ui/favorito' : 'ui/favorito_vacio', accion: () => favorito(id) },
     { texto: 'Carpeta de la instancia', icono: 'ui/carpeta', accion: () => abrirCarpeta(rutaInstancia(j)) },
+    { texto: 'Ver capturas', icono: 'ui/galeria', accion: () => irAGaleria(id) },
     { texto: 'Verificar y reparar', icono: 'ui/reparar', accion: () => irAVerificar(id) },
     ...(enInicio ? [{ texto: 'Quitar del inicio', icono: 'ui/cerrar', accion: () => quitarDeInicio(id) }] : [])
   ]);
@@ -1289,7 +1292,7 @@ const abrirCarpeta = r => {
 
 /* ---------- paneles ---------- */
 let panelEl = null;
-const TITULOS = { novedades: 'Novedades', todos: 'Todos', ajustes: 'Ajustes' };
+const TITULOS = { novedades: 'Novedades', todos: 'Todos', galeria: 'Galería', ajustes: 'Ajustes' };
 function alternarPanel(n) { if (estado.panel === n) cerrarPanel(); else abrirPanel(n); }
 
 function abrirPanel(nombre, animar = true) {
@@ -1326,6 +1329,7 @@ function abrirPanel(nombre, animar = true) {
   el._previo = previo;
   const inicial = { todos: () => el.querySelector('.tarjeta-juego[aria-pressed=true]') || el.querySelector('.tarjeta-juego'),
     novedades: () => cont.querySelector('.nov-lista, button:not([hidden]):not([disabled])'),
+    galeria: () => cont.querySelector('.foto') || el._extra.querySelector('button'),
     ajustes: () => el.querySelector('[role=tab][aria-selected=true]') }[nombre]();
   if (inicial) inicial.focus({ preventScroll: true });
   if (animar) {
@@ -1339,7 +1343,8 @@ function abrirPanel(nombre, animar = true) {
 }
 function cerrarPanel(cambiando) {
   if (!estado.panel) return;
-  terminarEdicion(); cerrarMenu();
+  terminarEdicion(); cerrarMenu(); cerrarVisor(true);
+  if (estado.panel === 'galeria') galFiltro = null;
   const el = panelEl;
   estado.panel = null; panelEl = null; estado.sel = null;
   if (!cambiando) SON.cerrar();
@@ -2047,7 +2052,8 @@ let dialogo = null;
 /* trampa de foco: el fondo queda inerte. Los botones de ventana solo salen del tabulador: el mouse los sigue usando */
 function atrapar(si) {
   const tapado = !!(carga || vistaDesc || pantallaLauncher);
-  ['#cab', '#paneles', '#barra'].forEach(s => $(s).inert = si || tapado);
+  ['#cab', '#paneles', '#barra'].forEach(s => $(s).inert = si || tapado || !!visor);
+  if (visor) visor.capa.inert = si;
   $('#fila').inert = $('#detalle').inert = si || tapado || !!estado.panel;
   document.querySelectorAll('#ventana button').forEach(b => { if (si) b.tabIndex = -1; else b.removeAttribute('tabindex'); });
 }
@@ -2107,6 +2113,31 @@ function notasAnteriores() {
 
 /* ---------- lanzamiento y carga ---------- */
 let carga = null;
+let jugando = null; /* en la app, el Minecraft abierto: {id, vid, nombre, cerrando, despues} */
+let viendo = false; /* con el juego abierto, pidió ver Crownbit: la pantalla de juego no vuelve sola */
+/* de «Estás jugando…» al launcher y de regreso; Minecraft no se toca */
+function verCrownbit() {
+  if (!carga || !jugando) return;
+  viendo = true; SON.cerrar(); quitarCarga(); volverUI(); colocarFila(true); pintarCab(); actualizarBarra();
+  barra.jugar.focus({ preventScroll: true, focusVisible: false });
+}
+function volverAJuego() {
+  if (!jugando || carga || vistaDesc || pantallaLauncher) return;
+  viendo = false; cerrarMenu();
+  UI.forEach(s => { $(s).getAnimations().forEach(a => a.cancel()); $(s).inert = true; });
+  const c = carga = { id: jugando.id, real: true, r: rectJugar(), velo: h('div'), capa: $('#carga'), t: null, listo: true };
+  c.capa.hidden = false; ocultarLauncher(c);
+  pintarCab();
+}
+/* lo que dice esa pantalla mientras se cierra */
+function pintarJuego() {
+  const b = $('#b-cerrar-mc'); if (!b || !jugando) return;
+  b.disabled = jugando.cerrando;
+  b.querySelector('.rot-mc').textContent = jugando.cerrando ? 'Cerrando…' : 'Cerrar Minecraft';
+  const n = $('#juego-nota');
+  if (n) n.textContent = jugando.despues ? `Cerrando ${jugando.nombre}. Después abro el otro.`
+    : jugando.cerrando ? 'Minecraft está guardando y cerrándose.' : 'Sigue abierto. Al cerrarlo, se guarda como siempre.';
+}
 function rectLanzamiento(id) {
   let el = null;
   if (estado.panel === 'todos') el = panelEl.querySelector(`.tarjeta-juego[data-id="${id}"]`);
@@ -2208,11 +2239,15 @@ function ocultarLauncher(c) {
   if (estado.detalle) quitarDetalle();
   forzado = null; estado.foco = c.id;
   pintarFila(); actualizarBarra();
-  const cerrar = boton({ id: 'b-cerrar-mc', onclick: REAL ? () => nativo({ t: 'parar' }) : cerrarJuego }, ico('ui/cerrar', 'ico2'), 'Cerrar Minecraft');
-  const ventana = h('div', { class: 'escritorio' }, h('p', { class: 'mono' }, `Minecraft · ${juego(c.id).nombre}`), h('p', { class: 'tenue' }, REAL ? 'Crownbit está oculto mientras juegas.' : 'Simulación: Crownbit está oculto mientras juegas.'), cerrar);
+  const cerrar = boton({ id: 'b-cerrar-mc', class: 'primario', onclick: REAL ? () => nativo({ t: 'parar' }) : cerrarJuego }, ico('ui/cerrar', 'ico2'), h('span', { class: 'rot-mc' }, 'Cerrar Minecraft'));
+  const j = juego(c.id);
+  const ventana = h('div', { class: 'escritorio' }, imagenDe(j), h('h2', {}, `Estás jugando ${jugando?.nombre || j.nombre}`),
+    h('p', { class: 'tenue', id: 'juego-nota' }, REAL ? '' : 'Simulación: Crownbit está oculto mientras juegas.'),
+    h('div', { class: 'dialogo-botones' }, cerrar, REAL && boton({ id: 'b-ver-crownbit', onclick: verCrownbit }, 'Ver Crownbit')));
   c.capa.replaceChildren(ventana);
   anim(ventana, [{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: 'ease' });
-  cerrar.focus({ preventScroll: true });
+  pintarJuego();
+  if (!dialogo) cerrar.focus({ preventScroll: true });
 }
 function volverUI() {
   UI.forEach(s => {
@@ -2283,6 +2318,7 @@ const descDe = (j, v) => DESCS.find(d => d.id === j.id && d.vid === v.id);
 const iraAct = (j, v) => !!(v.instalada && v.act && (v.act.forzar || !estado.usarActual[claveV(j, v)]));
 const pctDe = d => Math.floor(d.p * 100) + ' %';
 function modoJugar(j) {
+  if (jugando && jugando.vid === version(j).id) return 'jugando';
   if (fueraWL(j)) return 'bloqueado';
   const v = version(j), d = descDe(j, v);
   if (d) return d.estado === 'error' ? 'error' : d.estado === 'cola' ? 'cola' : d.estado === 'pausa' ? 'pausa' : 'progreso';
@@ -2349,7 +2385,7 @@ function pintarJugar() {
     [...b.classList].filter(c => c.startsWith('modo-')).forEach(c => b.classList.remove(c));
     b.classList.add('modo-' + modo); b.classList.toggle('instalando', !!d && d.tipo === 'instalar');
     const piezas = {
-      jugar: [iconoEmpi('jugar'), 'Jugar'], actualizar: [pix('subir', 2), 'Actualizar'], instalar: [pix('bajar', 2), 'Instalar'],
+      jugar: [iconoEmpi('jugar'), 'Jugar'], jugando: [iconoEmpi('jugar'), 'Jugando'], actualizar: [pix('subir', 2), 'Actualizar'], instalar: [pix('bajar', 2), 'Instalar'],
       error: [pix('subir', 2), 'Reintentar'], pausa: [pix('bajar', 2), 'Reanudar'], bloqueado: [h('span', { class: 'txt' }, 'No estás en la whitelist')], mantenimiento: [pix('llave', 2), 'En mantenimiento'], cola: [h('span', { class: 'txt' }, 'En cola')], progreso: [h('span', { class: 'relleno' }), h('span', { class: 'txt' })]
     }[modo];
     b.replaceChildren(...piezas, b._marco);
@@ -2361,13 +2397,14 @@ function pintarJugar() {
   const finM = modo === 'mantenimiento' && finMant(j.mant);
   b.setAttribute('aria-label', !j ? 'Jugar: elige primero una versión' : {
     bloqueado: j && `${j.nombre}: no estás en la whitelist`, mantenimiento: j && `${j.nombre} está en mantenimiento` + (finM ? `, ${faltan(finM - Date.now())}` : ''),
-    jugar: `Jugar ${j.nombre}`, actualizar: `Actualizar ${j.nombre} a ${v.act && v.act.v}`, instalar: `Instalar ${j.nombre}, ${fmtMB(v.mb)}`,
+    jugar: `Jugar ${j.nombre}`, jugando: `${j.nombre} está abierto. Ver o cerrar Minecraft`, actualizar: `Actualizar ${j.nombre} a ${v.act && v.act.v}`, instalar: `Instalar ${j.nombre}, ${fmtMB(v.mb)}`,
     progreso: d && `${d.tipo === 'instalar' ? 'Instalando' : 'Actualizando'} ${j.nombre}, ${pctDe(d)}. Abrir progreso`, cola: `${j.nombre} en cola`, pausa: j && `Reanudar la descarga de ${j.nombre}`, error: `Reintentar la descarga de ${j.nombre}`
   }[modo]);
 }
 function accionModo(j, modo, desde) {
   const v = version(j);
-  if (modo === 'bloqueado') { SON.bloqueado(); avisar(motivoWL(j)); }
+  if (modo === 'jugando') volverAJuego();
+  else if (modo === 'bloqueado') { SON.bloqueado(); avisar(motivoWL(j)); }
   else if (modo === 'mantenimiento') { const f = finMant(j.mant); SON.bloqueado(); avisar(`${j.nombre} está en mantenimiento. ${f ? faltan(f - Date.now()) : 'Vuelve en un rato.'}`); }
   else if (modo === 'actualizar') iniciarDescarga(j, v, 'actualizar', desde);
   else if (modo === 'instalar') iniciarDescarga(j, v, 'instalar', desde);
@@ -2965,6 +3002,7 @@ addEventListener('contextmenu', e => {
   e.preventDefault();
   if (e.target.closest('.menu')) return;
   if (menus.length) { cerrarMenu(); return; }
+  if (visor) { if (!dialogo) cerrarVisor(); return; }
   if (estado.panel && !e.target.closest('.panel>.forma, #ventana, #barra button, #carga, [role=dialog]')) cerrarPanel();
 });
 
@@ -2984,8 +3022,10 @@ function atras() {
   else if (vModo) cerrarVentana(false, true);
   else if (window.__mando && MANDO.tecladoAbierto()) MANDO.cerrarTeclado();
   else if (menus.length) cerrarMenu(menus.length - 1);
+  else if (visor) cerrarVisor();
   else if (edicion) terminarEdicion(true);
   else if (vistaDesc) segundoPlano(); /* nunca cancela una descarga */
+  else if (carga && carga.listo && jugando) verCrownbit();
   else if (carga) cancelarCarga();
   else if (estado.panel === 'ajustes' && atrasAjustes()) return true;
   else if (estado.panel) cerrarPanel();
@@ -2997,6 +3037,7 @@ addEventListener('keydown', e => {
   audio(); terminarEntrada();
   if (pantallaLauncher) return; /* actualizar el launcher: Esc no hace nada */
   if (dialogo) { if (e.key === 'Escape') cerrarDialogo(); return; }
+  if (visor && !menus.length) { teclaVisor(e); return; }
   const t = e.target, escribiendo = t.matches('input,textarea');
   if (e.key === 'Escape') { if (!e.repeat) atras(); return; } /* mantener Esc no salta varios pasos */
   if (menus.length) {
@@ -3045,6 +3086,7 @@ function medir() {
 /* conservar: cambio de tamaño de la ventana; la pantalla que esté encima (carga, descarga, diálogo) sigue viva */
 function redibujar(conservar) {
   cerrarMenu(); cancelarPendiente(); if (!conservar) cerrarDialogo();
+  cerrarVisor(true);
   if (!conservar && carga) { clearTimeout(carga.t); quitarCarga(); UI.forEach(s => { $(s).getAnimations().forEach(a => a.cancel()); $(s).inert = false; }); }
   if (!conservar && (vistaDesc || pantallaLauncher)) { quitarVistaYa(); UI.forEach(s => { $(s).getAnimations().forEach(a => a.cancel()); $(s).inert = false; }); }
   const previo = estado.panel;
@@ -3117,7 +3159,7 @@ function cerrarApp() {
 function cerrarYa(modo) {
   if (salida) return;
   modoCierre = modo;
-  cerrarDialogo(); pausarDescargas();
+  cerrarDialogo(); cerrarVisor(true); pausarDescargas();
   if (carga) { clearTimeout(carga.t); quitarCarga(); esperaCursor(false); }
   if (vistaDesc) quitarVistaYa();
   if (!pantallaLauncher) UI.forEach(s => { $(s).getAnimations().forEach(a => a.cancel()); $(s).inert = false; });

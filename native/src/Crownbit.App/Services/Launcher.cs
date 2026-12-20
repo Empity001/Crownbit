@@ -10,6 +10,8 @@ public sealed class GameSession
 {
     public string Phase { get; private set; } = "idle";     // idle | launching | updating | restoring | running | stopping
     public string? Mode { get; private set; }
+    /// <summary>The modpack the operation or the running game belongs to (not always the selected one: a game left open by another session).</summary>
+    public string? ServerId { get; private set; }
     public string? Stage { get; private set; }
     public string Text { get; private set; } = "";
     public int Percent { get; private set; }
@@ -25,6 +27,7 @@ public sealed class GameSession
     {
         Phase = data.GetProperty("phase").GetString() ?? "idle";
         Mode = data.TryGetProperty("mode", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : null;
+        ServerId = data.TryGetProperty("serverId", out var s) && s.ValueKind == JsonValueKind.String ? s.GetString() : ServerId;
         if (Phase is "idle" or "running")
         {
             Stage = null; Text = ""; Percent = 0; Received = Total = BytesPerSecond = null; PendingFiles = null;
@@ -93,7 +96,7 @@ public sealed class Launcher : IAsyncDisposable
         Config = await Client.CallAsync<ConfigResult>("config.get");
         await ReloadDistroAsync();
         var status = await Client.CallAsync<GameStatus>("game.status");
-        Game.ApplyState(JsonSerializer.SerializeToElement(new { phase = status.Phase, mode = status.Mode }));
+        Game.ApplyState(JsonSerializer.SerializeToElement(new { phase = status.Phase, mode = status.Mode, serverId = status.ServerId }));
         GameChanged?.Invoke();
         _ = RefreshStatusAsync();   // the home screen asked before the engine was up; ask again now
         _ = RefreshNoticesAsync();

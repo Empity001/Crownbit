@@ -60,16 +60,18 @@ const MANDO = (() => {
     if (dialogo) return 'dialogo';
     if (menus.length) return 'menu';
     if (teclado) return 'teclado';
+    if (visor) return 'visor';
     if (vistaDesc) return 'descarga';
     if (carga) return 'carga';
     if (estado.panel) return estado.panel;
     return estado.detalle ? 'ficha' : 'inicio';
   }
-  const PANELES = ['ajustes', 'todos', 'novedades'];
+  const PANELES = ['ajustes', 'todos', 'novedades', 'galeria'];
   function raices(c = contexto()) {
     if (c === 'dialogo') return [dialogo.capa];
     if (c === 'ventana') return [$('#ventana .v-filas')];
     if (c === 'menu') return [menus[menus.length - 1].el];
+    if (c === 'visor') return [visor.capa];
     if (c === 'teclado') return [tecladoEl];
     if (c === 'descarga' || c === 'launcher' || c === 'mant') return [$('#descarga')];
     if (c === 'carga' || c === 'cerrada') return [$('#carga')];
@@ -98,6 +100,7 @@ const MANDO = (() => {
     if (el.closest('#barra')) return 'barra';
     if (el.closest('#cab') || el.id === 'v-puntos') return 'cab';
     if (el.closest('.rejilla')) return 'rejilla';
+    if (el.closest('.galeria')) return 'galeria';
     if (el.closest('.col')) return 'col';
     if (el.closest('.zona')) return 'zona';
     if (el.closest('#detalle')) return 'ficha';
@@ -111,6 +114,8 @@ const MANDO = (() => {
     if (c === 'ficha') { const f = $('#detalle .fila-v[aria-pressed=true]'); return visible(f) ? f : candidatos([$('#detalle')])[0]; }
     if (c === 'todos') return candidatos([panelEl]).find(e => e.matches('.tarjeta-juego[aria-pressed=true]')) || candidatos([panelEl._cont]).find(e => e.matches('.tarjeta-juego')) || primero();
     if (c === 'novedades') return candidatos([panelEl._cont])[0] || primero();
+    if (c === 'galeria') return candidatos([panelEl._cont])[0] || primero();
+    if (c === 'visor') return candidatos().find(e => e.matches('.copiar')) || primero();
     if (c === 'ajustes') return panelEl.querySelector('[role=tab][aria-selected=true]');
     if (c === 'ventana') return $('#v-min');
     if (c === 'teclado') return teclado.filas[0][0];
@@ -201,6 +206,10 @@ const MANDO = (() => {
       return;
     }
     if (z === 'rejilla') return moverRejilla(a, dir, todos);
+    if (z === 'galeria') { /* primero se agotan las fotos; después, el filtro o la barra */
+      const hoja = a.closest('.galeria');
+      return ir(espacial(a, dir, candidatos([hoja])) || (dir === 'arriba' ? panelEl._extra.querySelector('button') : conMemoria(z, espacial(a, dir, todos.filter(e => !hoja.contains(e))))));
+    }
     if (z === 'col') {
       const i = PESTANAS.findIndex(p => p[0] === estado.pestAjustes);
       const cambia = VERTICAL ? !vert : vert;
@@ -262,7 +271,7 @@ const MANDO = (() => {
     if (el._aj) return alternarEdicion(el);
     el.click();
   }
-  const SECCIONES = ['novedades', null, 'todos', 'ajustes'];
+  const SECCIONES = ['novedades', null, 'todos', 'galeria', 'ajustes'];
   function seccion(d) {
     const i = SECCIONES.indexOf(estado.panel) + d;
     if (i < 0 || i >= SECCIONES.length) return;
@@ -282,6 +291,7 @@ const MANDO = (() => {
       pasar(d);
       if (estado.pagina !== antes && i >= 0) luego(() => { const l = tarjetas(); ir(l[Math.min(i, l.length - 1)], true); });
     } else if (c === 'ajustes') pasarPestana(d);
+    else if (c === 'galeria') pasarFiltro(d);
     else if (c === 'ficha' && $('#detalle')._carrusel) $('#detalle')._carrusel.mover(d);
     else if (c === 'novedades' && panelEl._carrusel) panelEl._carrusel.mover(d);
     else if (c === 'inicio' && zona(foco()) === 'fila') { const l = filaIds(); enfocar(l[d < 0 ? 0 : l.length - 1]); ir(bloques[estado.foco], true); }
@@ -332,9 +342,10 @@ const MANDO = (() => {
       }
       case BOT.LB: case BOT.RB:
         if (c === 'teclado') return cursor(d);
+        if (c === 'visor') return pasarFoto(d);
         if (c === 'inicio' || c === 'ficha' || PANELES.includes(c)) seccion(d);
         return;
-      case BOT.LT: case BOT.RT: return pagina(d);
+      case BOT.LT: case BOT.RT: return c === 'visor' ? pasarFoto(d) : pagina(d);
       case BOT.VISTA: return ventana();
       case BOT.MENU: return opciones();
       case BOT.LS: if (c === 'teclado') mayus(); return;
@@ -581,10 +592,12 @@ const MANDO = (() => {
         return [primera, B(a && a.closest('.zona') ? 'Volver' : 'Cerrar'), [[6, 7], 'Pestaña'], RS];
       }
       case 'menu': return [A('Elegir'), B('Atrás')];
+      case 'galeria': return [A('Ver'), B('Cerrar'), [[6, 7], 'Modpack'], RS, SEC];
+      case 'visor': return [A('Elegir'), B('Volver'), [[4, 5], 'Anterior / siguiente']];
       case 'ventana': return [sosten ? CERRAR : A('Elegir'), B('Cerrar menú')];
       case 'dialogo': return [A('Elegir'), B('Cancelar')];
       case 'teclado': return [A('Escribir'), [[2], 'Borrar'], [[3], 'Espacio'], [[9], 'Aceptar'], B('Salir')];
-      case 'carga': return carga.listo ? (visible($('#b-cerrar-mc')) ? [A('Cerrar Minecraft')] : []) : [B('Cancelar')];
+      case 'carga': return carga.listo ? (visible($('#b-cerrar-mc')) ? [A('Elegir'), jugando && B('Ver Crownbit')] : []) : [B('Cancelar')];
       case 'descarga': return [A('Elegir'), B('Segundo plano')];
       case 'launcher': return [sosten ? CERRAR : A('Elegir')];
       case 'mant': return [CERRAR];
