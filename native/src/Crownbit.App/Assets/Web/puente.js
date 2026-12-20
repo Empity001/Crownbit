@@ -6,6 +6,7 @@ if (window.__cb) {
   if (window.__cb.version) LAUNCHER.v = window.__cb.version;
   let cuentas = window.__cb.cuentas, actualCuenta = window.__cb.cuenta;
   const nombres = () => cuentas.map(c => c.nombre);
+  window.etiquetaCuenta = n => cuentas.find(c => c.nombre === n)?.sinConexion ? 'Sin conexión' : 'Cuenta de Microsoft';
   const ponerCuentas = () => { estado.cuentas = nombres(); estado.cuenta = actualCuenta; };
   ponerCuentas();
   NOVEDADES.splice(0, NOVEDADES.length, ...window.__cb.novedades);

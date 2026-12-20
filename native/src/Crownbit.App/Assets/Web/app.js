@@ -696,7 +696,7 @@ function pintarCab() {
   const bSon = boton({ 'aria-label': sonido ? 'Silenciar' : 'Activar sonido', 'aria-pressed': String(!sonido), id: 'b-sonido', onclick: () => ponerSonido(!sonido) }, ico(sonido ? 'ui/sonido' : 'ui/silencio'));
   const ind = DESCS.length && !vistaDesc && !pantallaLauncher ? indicadorDesc() : null;
   $('#cab').replaceChildren(
-    h('div', { class: 'quien' }, marcoAv, h('div', {}, h('b', {}, estado.cuenta || 'Sin sesión'), h('small', {}, estado.cuenta ? 'Cuenta de Microsoft' : 'Añade una cuenta en Ajustes'))),
+    h('div', { class: 'quien' }, marcoAv, h('div', {}, h('b', {}, estado.cuenta || 'Sin sesión'), h('small', {}, estado.cuenta ? (window.etiquetaCuenta?.(estado.cuenta) || 'Cuenta de Microsoft') : 'Añade una cuenta en Ajustes'))),
     h('div', { class: 'reloj' }, ind, elHora, elFecha, botonLauncher(), bSon, h('span', { class: 'hueco', 'aria-hidden': 'true' }))); /* hueco: ahí va el botón de 3 puntos (#ventana) */
   reloj();
 }
@@ -1780,7 +1780,7 @@ const HOJAS = {
     const filas = estado.cuentas.map(n => {
       const s = n === estado.cuenta;
       return boton({ class: 'fila-v' + (s ? ' activo' : ''), 'aria-pressed': String(s), onclick: () => { estado.cuenta = n; SON.ok(); pintarCab(); pintarAjustes(); refrescarEstados(); } },
-        caraDe(n, 'ico ico2 cara'), h('span', {}, h('span', { class: 'nom' }, n), h('br'), h('span', { class: 'nota' }, 'Cuenta de Microsoft')), s && h('span', { class: 'mono ok' }, 'SELECCIONADA'));
+        caraDe(n, 'ico ico2 cara'), h('span', {}, h('span', { class: 'nom' }, n), h('br'), h('span', { class: 'nota' }, window.etiquetaCuenta?.(n) || 'Cuenta de Microsoft')), s && h('span', { class: 'mono ok' }, 'SELECCIONADA'));
     });
     let alta = null;
     if (estado.nuevaCuenta) {

@@ -381,7 +381,7 @@ internal sealed class WebShell : Window
     private static object Cuentas() => new
     {
         cuenta = L.Account?.DisplayName,
-        cuentas = (L.Config?.Accounts.Accounts ?? []).Select(c => new { id = c.Uuid, nombre = c.DisplayName }),
+        cuentas = (L.Config?.Accounts.Accounts ?? []).Select(c => new { id = c.Uuid, nombre = c.DisplayName, sinConexion = c.Type == "offline" }),
     };
 
     private async Task AtenderAsync(JsonElement m)
