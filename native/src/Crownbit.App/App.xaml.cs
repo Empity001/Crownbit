@@ -14,6 +14,12 @@ public partial class App : Application
     /// <summary>Version B (the prototype itself) by default; CROWNBIT_UI=a opens the native WPF screens (version A).</summary>
     private void AlArrancar(object sender, StartupEventArgs e)
     {
+        if (e.Args.Contains("--solo-migracion"))   // tests: move the folders and leave; without stand-in roots it does nothing
+        {
+            if (Services.Migracion.RaicesDePrueba) MigrarCarpetas();
+            Shutdown();
+            return;
+        }
         if (!SoyLaUnica()) { Shutdown(); return; }
         MigrarCarpetas();   // before anything opens them (log, preferences, web profile, engine)
         var a = Environment.GetEnvironmentVariable("CROWNBIT_UI") == "a" || Environment.GetEnvironmentVariable("CROWNBIT_PANTALLA") != null || !Services.LoginMicrosoft.Disponible();

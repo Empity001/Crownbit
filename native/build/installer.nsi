@@ -242,6 +242,31 @@ Function RemovePrevious
   ${EndIf}
 FunctionEnd
 
+!ifdef OLD_SHORTCUT
+; What the old program leaves behind without a registration. Only this person's: "for all users" needs administrator (the launcher
+; writes it down in its log). Player data is not here; Services/Migracion.cs deals with it.
+Function RemoveLeftovers
+  StrCpy $0 "$LOCALAPPDATA\Programs\${OLD_FOLDER_NAME}"
+  ${If} $0 != $INSTDIR
+    ${If} ${FileExists} "$0\${OLD_FOLDER_NAME}.exe"
+    ${OrIf} ${FileExists} "$0\Uninstall ${OLD_FOLDER_NAME}.exe"
+      ${IfNot} ${FileExists} "$0\instances\*.*"
+      ${AndIfNot} ${FileExists} "$0\saves\*.*"
+        !insertmacro CloseAppsIn "$0"
+        RMDir /r "$0"
+      ${EndIf}
+    ${Else}
+      RMDir "$0"   ; only if empty
+    ${EndIf}
+  ${EndIf}
+  Delete "$SMPROGRAMS\${OLD_FOLDER_NAME}\${OLD_SHORTCUT}.lnk"
+  Delete "$SMPROGRAMS\${OLD_FOLDER_NAME}\Uninstall ${OLD_SHORTCUT}.lnk"
+  RMDir "$SMPROGRAMS\${OLD_FOLDER_NAME}"
+  ; (an update may be running from in there: what is locked stays, and the launcher removes it on a later start)
+  RMDir /r "$LOCALAPPDATA\empilauncher-updater"
+FunctionEnd
+!endif
+
 Section "Instalar"
   SetShellVarContext current
   Call EnsureWritableFolder
@@ -309,6 +334,7 @@ Section "Instalar"
   !ifdef OLD_SHORTCUT
     Delete "$DESKTOP\${OLD_SHORTCUT}.lnk"
     Delete "$SMPROGRAMS\${OLD_SHORTCUT}.lnk"
+    Call RemoveLeftovers   ; inside the ifdef: a test build never touches the real ones
   !endif
 
   WriteUninstaller "$INSTDIR\${UNINSTALL_EXE}"

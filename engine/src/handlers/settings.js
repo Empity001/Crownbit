@@ -61,6 +61,7 @@ function register(handlers, state) {
             maxRAMGb: ramToGb(ConfigManager.getMaxRAM(id)),
             absoluteMinGb: ConfigManager.getAbsoluteMinRAM(server.rawServer.javaOptions?.ram),
             absoluteMaxGb: ConfigManager.getAbsoluteMaxRAM(server.rawServer.javaOptions?.ram),
+            recommendedRAMGb: server.rawServer.javaOptions?.ram?.recommended ? server.rawServer.javaOptions.ram.recommended / 1024 : null,
             totalGB: +(os.totalmem() / GiB).toFixed(2),
             freeGB: +(os.freemem() / GiB).toFixed(2),
             javaExecutable: ConfigManager.getJavaExecutable(id) || '',

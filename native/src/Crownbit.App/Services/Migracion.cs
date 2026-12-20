@@ -3,6 +3,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Win32;
 
 namespace Crownbit.App.Services;
 
@@ -11,8 +12,10 @@ namespace Crownbit.App.Services;
 ///   %APPDATA%\.EmpiLauncher           to  %APPDATA%\.crownbit      (game files: several GB, renamed in one step, never copied)
 ///   %APPDATA%\Empi Launcher           to  %APPDATA%\Crownbit       (accounts and settings: copied, verified, then removed)
 ///   %LOCALAPPDATA%\EmpiLauncher.Native  to  %LOCALAPPDATA%\Crownbit (log, preferences, WebView2 profile: the same)
-/// Rules: whatever fails leaves the old folder whole and in use; a new folder that already holds something of its own is never
-/// written over and nothing is removed; links are never followed; running it again (or after a power cut) finishes the job.
+/// Rules: nothing of the new folder is ever written over; whatever fails to be moved, copied or checked keeps the old folder;
+/// links are never followed; running it again (or after a power cut) finishes the job. When both folders hold things, what is only
+/// in the old one is carried over first (a clash of player files keeps both) and only then is the old one removed.
+/// Afterwards the leftovers of the old program go too: folder, shortcuts, registry entries and caches (see Limpiar).
 /// The roots can be replaced with CROWNBIT_RAIZ_APPDATA / CROWNBIT_RAIZ_LOCALAPPDATA (tests only ever use those).
 /// Self-contained on purpose (no other class of the app): it is tested on its own.
 /// </summary>
@@ -71,6 +74,7 @@ internal static class Migracion
                 var nativoNuevo = Path.Combine(Local, "Crownbit");
 
                 var renombradoAhora = Renombrar(juegoViejo, juegoNuevo, nota);
+                if (!renombradoAhora) Intentar(() => Retirar(juegoViejo, juegoNuevo, DelJuego, nota), juegoViejo, nota);
                 Intentar(() => Copiar(datosViejo, datosNuevo, (rel, carpeta) => carpeta && !rel.Contains('\\') && (Caches.Contains(rel) || rel.Equals("updates", StringComparison.OrdinalIgnoreCase)), nota), datosViejo, nota);
                 Intentar(() => Copiar(nativoViejo, nativoNuevo, (rel, carpeta) => carpeta && rel.StartsWith(@"web\", StringComparison.OrdinalIgnoreCase) && Caches.Contains(Path.GetFileName(rel)), nota), nativoViejo, nota);
 
@@ -95,6 +99,8 @@ internal static class Migracion
                 var cacheVieja = Path.Combine(juegoNuevo, ".empi-cache");
                 var cacheNueva = Path.Combine(juegoNuevo, ".crownbit-cache");
                 if (Directory.Exists(cacheVieja) && !Directory.Exists(cacheNueva)) Intentar(() => Directory.Move(cacheVieja, cacheNueva), cacheVieja, nota);
+
+                Limpiar(datosViejo, datosNuevo, nativoViejo, nativoNuevo, nota);
             }
             finally { candado.ReleaseMutex(); }
         }
@@ -126,7 +132,7 @@ internal static class Migracion
             if (!Directory.Exists(vieja)) return false;
             if (Directory.Exists(nueva))
             {
-                if (EsEnlace(nueva) || ConContenido(nueva)) { nota($"{nueva} ya tiene cosas: no se toca ni se borra {vieja}."); return false; }
+                if (EsEnlace(nueva) || ConContenido(nueva)) { nota($"{nueva} ya tiene cosas: {vieja} no se renombra."); return false; }
                 Directory.Delete(nueva, false);
             }
             Directory.Move(vieja, nueva);
@@ -218,6 +224,260 @@ internal static class Migracion
         }
         try { Borrar(vieja); }
         catch (Exception ex) { nota($"{vieja} no se pudo borrar del todo (se reintenta): {ex.Message}"); }
+    }
+
+    // ----- both folders hold things: carry what is only in the old one, check, remove -----------------------------------------
+
+    /// <param name="Desechable">Not carried: it goes with the old folder.</param>
+    /// <param name="GanaNuevo">A file that differs on both sides is a setting: the new one stays and the old one goes.</param>
+    private sealed record Reglas(Func<string, bool> Desechable, Func<string, bool> GanaNuevo);
+
+    private static readonly HashSet<string> DelJugador = new(StringComparer.OrdinalIgnoreCase)
+        { "instances", "saves", "screenshots", "resourcepacks", "shaderpacks", "schematics", "skins", "backups" };
+
+    private static string Primera(string rel) => rel.Split('\\')[0];
+    private static bool Pasa(string rel, params string[] carpetas) => rel.Split('\\').SkipLast(1).Any(p => carpetas.Contains(p, StringComparer.OrdinalIgnoreCase));
+
+    // Game files: libraries, versions, assets and Java are downloaded again. In doubt, a file is the player's.
+    private static readonly Reglas DelJuego = new(
+        rel => Primera(rel).ToLowerInvariant() is "common" or "runtime" or ".empi-cache" or ".crownbit-cache",
+        rel => !rel.Split('\\').SkipLast(1).Any(p => p != "instances" && DelJugador.Contains(p))
+            && (Pasa(rel, "config", "defaultconfigs", "logs", "crash-reports") || rel.EndsWith(".log", StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(rel).StartsWith("options", StringComparison.OrdinalIgnoreCase)));
+
+    // Accounts and settings, and the app's own files: the web profiles are never mixed, and Crownbit's settings win.
+    private static readonly Reglas DePropios = new(
+        rel => Primera(rel) is var p && (Caches.Contains(p) || p.ToLowerInvariant() is "updates" or "web" or "local storage" or "session storage" or "network"
+            or "indexeddb" or "partitions" or "service worker" or "webstorage" or "shared_proto_db" or "logs" || rel.Equals(Marca, StringComparison.OrdinalIgnoreCase)),
+        rel => !rel.Split('\\').Any(DelJugador.Contains) && Path.GetExtension(rel).ToLowerInvariant() is not (".png" or ".zip" or ".jar" or ".dat" or ".mca"));
+
+    /// <summary>Removes "vieja" once everything of the player's in it is, checked, in "nueva". Throws or notes, and keeps it, otherwise.</summary>
+    private static void Retirar(string vieja, string nueva, Reglas reglas, Action<string> nota, Dictionary<string, Archivo>? yaCopiados = null)
+    {
+        if (!Directory.Exists(vieja) || !ConContenido(nueva)) return;
+        // through a link, "the same file on both sides" may be one single file
+        if (EsEnlace(vieja) || EsEnlace(nueva) || ApuntaDentro(nueva, vieja)) { nota($"{vieja} o {nueva} usan enlaces entre sí o son uno: no se borra nada."); return; }
+
+        Fusionar(vieja, nueva, "", reglas, yaCopiados);
+        if (Falta(vieja, nueva, "", reglas, yaCopiados) is { } falta) { nota($"{vieja}: no se pudo comprobar {falta}, no se borra."); return; }
+        ExigirLibre(vieja);   // something open inside: better all of it next time than half of it now
+        Borrar(vieja);
+    }
+
+    private static IEnumerable<FileSystemInfo> Entradas(string dir) =>
+        new DirectoryInfo(dir).GetFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false });
+
+    private static bool Existe(string path) => File.Exists(path) || Directory.Exists(path);
+    private static bool CarpetaReal(string path) => Directory.Exists(path) && !EsEnlace(path);
+
+    private static bool Copiado(FileSystemInfo e, string rel, Dictionary<string, Archivo>? yaCopiados) =>
+        e is FileInfo f && yaCopiados != null && yaCopiados.TryGetValue(rel, out var c) && c.Tam == f.Length && c.Fecha == f.LastWriteTimeUtc.Ticks;
+
+    private static void Fusionar(string vieja, string nueva, string dentro, Reglas reglas, Dictionary<string, Archivo>? yaCopiados)
+    {
+        foreach (var e in Entradas(Path.Combine(vieja, dentro)))
+        {
+            var rel = Path.Combine(dentro, e.Name);
+            if (reglas.Desechable(rel) || Copiado(e, rel, yaCopiados)) continue;
+            var destino = Path.Combine(nueva, rel);
+            if (!Existe(destino)) { Mover(e, destino); continue; }
+            var mundo = Path.GetFileName(dentro).Equals("saves", StringComparison.OrdinalIgnoreCase);   // a world is one thing, never mixed
+            if (!mundo && CarpetaReal(e.FullName) && CarpetaReal(destino)) { Fusionar(vieja, nueva, rel, reglas, yaCopiados); continue; }
+            if (Igual(e.FullName, destino) || (e is FileInfo && File.Exists(destino) && reglas.GanaNuevo(rel))) continue;
+            Mover(e, OtroNombre(e, destino, Pasa(rel, "mods")));
+        }
+    }
+
+    /// <summary>The first thing of the old folder that is not accounted for in the new one, or null.</summary>
+    private static string? Falta(string vieja, string nueva, string dentro, Reglas reglas, Dictionary<string, Archivo>? yaCopiados)
+    {
+        foreach (var e in Entradas(Path.Combine(vieja, dentro)))
+        {
+            var rel = Path.Combine(dentro, e.Name);
+            if (reglas.Desechable(rel) || Copiado(e, rel, yaCopiados)) continue;
+            var destino = Path.Combine(nueva, rel);
+            if (Existe(destino) && Igual(e.FullName, destino)) continue;
+            var mundo = Path.GetFileName(dentro).Equals("saves", StringComparison.OrdinalIgnoreCase);
+            if (!mundo && CarpetaReal(e.FullName) && CarpetaReal(destino))
+            {
+                if (Falta(vieja, nueva, rel, reglas, yaCopiados) is { } f) return f;
+                continue;
+            }
+            if (e is FileInfo && File.Exists(destino) && reglas.GanaNuevo(rel)) continue;
+            return rel;
+        }
+        return null;
+    }
+
+    /// <summary>A second copy of a mod would break the game: it arrives switched off.</summary>
+    private static string OtroNombre(FileSystemInfo e, string destino, bool mod)
+    {
+        var carpeta = Path.GetDirectoryName(destino)!;
+        var (nombre, ext) = e is DirectoryInfo ? (e.Name, "") : (Path.GetFileNameWithoutExtension(e.Name), Path.GetExtension(e.Name));
+        if (mod && ext.Equals(".jar", StringComparison.OrdinalIgnoreCase)) ext += ".disabled";
+        for (var i = 1; ; i++)
+        {
+            var otro = Path.Combine(carpeta, $"{nombre} (Empi Launcher{(i > 1 ? " " + i : "")}){ext}");
+            if (!Existe(otro)) return otro;
+        }
+    }
+
+    /// <summary>Moves a file, folder or link (as a link) and checks that the same files, with the same sizes, arrived.</summary>
+    private static void Mover(FileSystemInfo e, string destino)
+    {
+        var enlace = (e.Attributes & FileAttributes.ReparsePoint) != 0;
+        var antes = enlace ? null : Inventario(e.FullName);
+        var huella = !enlace && e is FileInfo ? Huella(e.FullName) : null;   // a single file may cross to another disk (copy and delete)
+        if (e is DirectoryInfo) Directory.Move(e.FullName, destino);
+        else File.Move(e.FullName, destino);
+        if ((antes != null && !antes.SequenceEqual(Inventario(destino))) || (huella != null && !huella.SequenceEqual(Huella(destino))))
+            throw new InvalidDataException("lo que llegó no coincide: " + destino);
+    }
+
+    private static List<(string, long)> Inventario(string path) =>
+        File.Exists(path) ? [("", new FileInfo(path).Length)]
+        : Recorrer(path, (_, _) => false, "").Where(x => !x.Carpeta).Select(x => (x.Rel, new FileInfo(Path.Combine(path, x.Rel)).Length)).Order().ToList();
+
+    private static bool Igual(string a, string b)
+    {
+        var (ea, eb) = (EsEnlace(a), EsEnlace(b));
+        if (ea || eb) return ea && eb && new FileInfo(a).LinkTarget is { } t && t == new FileInfo(b).LinkTarget;
+        if (File.Exists(a)) return File.Exists(b) && new FileInfo(a).Length == new FileInfo(b).Length && Huella(a).SequenceEqual(Huella(b));
+        if (!Directory.Exists(b)) return false;
+        var na = Entradas(a).Select(x => x.Name).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        var nb = Entradas(b).Select(x => x.Name).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        return na.SequenceEqual(nb, StringComparer.OrdinalIgnoreCase) && na.All(n => Igual(Path.Combine(a, n), Path.Combine(b, n)));
+    }
+
+    /// <summary>Is there a link under "raiz" that leads into "carpeta" (or to a folder that holds it)?</summary>
+    private static bool ApuntaDentro(string raiz, string carpeta)
+    {
+        var c = Path.GetFullPath(carpeta).TrimEnd('\\') + "\\";
+        foreach (var e in Entradas(raiz))
+        {
+            if ((e.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                if (e.ResolveLinkTarget(true)?.FullName is not { } meta) continue;
+                var m = meta.TrimEnd('\\') + "\\";
+                if (m.StartsWith(c, StringComparison.OrdinalIgnoreCase) || c.StartsWith(m, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            else if (e is DirectoryInfo && ApuntaDentro(e.FullName, carpeta)) return true;
+        }
+        return false;
+    }
+
+    private static void ExigirLibre(string dir)
+    {
+        foreach (var (rel, carpeta) in Recorrer(dir, (_, _) => false, ""))
+            if (!carpeta) using (new FileStream(Path.Combine(dir, rel), FileMode.Open, FileAccess.Read, FileShare.None)) { }
+    }
+
+    // ----- what is left of the old program ----------------------------------------------------------------------------------
+
+    private const string Viejo = "Empi Launcher";
+    private const string Desinstalar = @"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+
+    /// <summary>Each step on its own; whatever stays is tried again on the next start. Nothing here ever asks for administrator.</summary>
+    private static void Limpiar(string datosViejo, string datosNuevo, string nativoViejo, string nativoNuevo, Action<string> nota)
+    {
+        // only where the move was finished (the new folder has its list): then the old one, used again since, is leftovers
+        foreach (var (vieja, nueva) in new[] { (datosViejo, datosNuevo), (nativoViejo, nativoNuevo) })
+        {
+            var marca = Path.Combine(nueva, Marca);
+            if (File.Exists(marca))
+                Intentar(() => Retirar(vieja, nueva, DePropios, nota, new(JsonSerializer.Deserialize<Dictionary<string, Archivo>>(File.ReadAllText(marca)) ?? [], StringComparer.OrdinalIgnoreCase)), vieja, nota);
+        }
+
+        var programa = Path.Combine(Local, "Programs", Viejo);
+        Intentar(() => QuitarPrograma(programa, nota), programa, nota);
+
+        foreach (var cache in new[] { Path.Combine(Local, "empilauncher-updater"), Path.Combine(Local, "Crownbit", "updates"), Path.Combine(Roaming, "Crownbit", "updates") })
+            Intentar(() => { if (Directory.Exists(cache)) Borrar(cache); }, cache, nota);
+
+        // shortcuts and registry are the machine's own, with no stand-in: a test run never looks at them
+        if (RaicesDePrueba) return;
+        Intentar(QuitarAccesos, "Accesos directos", nota);
+        Intentar(QuitarRegistro, "Registro", nota);
+        Intentar(() => AnotarDeTodos(nota), "Instalación para todos", nota);
+    }
+
+    private static void QuitarPrograma(string dir, Action<string> nota)
+    {
+        if (!Directory.Exists(dir) || EsEnlace(dir)) return;
+        if ((AppContext.BaseDirectory.TrimEnd('\\') + "\\").StartsWith(dir + "\\", StringComparison.OrdinalIgnoreCase)) return;
+        if (!ConContenido(dir)) { Directory.Delete(dir, false); return; }
+        // only a folder that is recognisably the program, and holds nothing that could be a game
+        if (!new[] { "Empi Launcher.exe", "Uninstall Empi Launcher.exe" }.Any(f => File.Exists(Path.Combine(dir, f)))
+            || Recorrer(dir, (_, _) => false, "").Any(x => x.Carpeta && Path.GetFileName(x.Rel).ToLowerInvariant() is "instances" or "saves"))
+        { nota($"{dir} no parece solo el programa anterior: no se borra."); return; }
+        ExigirLibre(dir);
+        Borrar(dir);
+    }
+
+    private static void QuitarAccesos()
+    {
+        var menu = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+        foreach (var carpeta in new[]
+        {
+            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), menu, Path.Combine(menu, Viejo),
+            Path.Combine(Roaming, @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar")
+        })
+        {
+            var acceso = Path.Combine(carpeta, Viejo + ".lnk");
+            if (File.Exists(acceso)) File.Delete(acceso);
+        }
+        var grupo = Path.Combine(menu, Viejo);
+        if (!Directory.Exists(grupo) || EsEnlace(grupo)) return;
+        var quitar = Path.Combine(grupo, "Uninstall " + Viejo + ".lnk");
+        if (File.Exists(quitar)) File.Delete(quitar);
+        if (!ConContenido(grupo)) Directory.Delete(grupo, false);
+    }
+
+    private static void QuitarRegistro()
+    {
+        using (var lista = Registry.CurrentUser.OpenSubKey(Desinstalar, true))
+        {
+            foreach (var nombre in lista?.GetSubKeyNames() ?? [])
+            {
+                string? orden;
+                using (var clave = lista!.OpenSubKey(nombre))
+                {
+                    if (clave?.GetValue("DisplayName") is not string d || !d.StartsWith(Viejo, StringComparison.OrdinalIgnoreCase)) continue;
+                    orden = clave.GetValue("UninstallString") as string;
+                }
+                // one that can still be uninstalled is left for the person
+                if (orden is null || !File.Exists(Programa(orden))) lista.DeleteSubKeyTree(nombre, false);
+            }
+        }
+        Registry.CurrentUser.DeleteSubKeyTree(@"Software\empilauncher", false);
+    }
+
+    private static string Programa(string orden) =>
+        orden.StartsWith('"') ? orden.Split('"')[1] : orden.IndexOf(".exe", StringComparison.OrdinalIgnoreCase) is var i and >= 0 ? orden[..(i + 4)] : orden;
+
+    /// <summary>What was installed "for all users" needs administrator: it is only written down.</summary>
+    private static void AnotarDeTodos(Action<string> nota)
+    {
+        var menu = Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms);
+        foreach (var ruta in new[]
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), Viejo + ".lnk"),
+            Path.Combine(menu, Viejo + ".lnk"), Path.Combine(menu, Viejo),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Viejo)
+        }.Where(Existe))
+            nota($"Queda {ruta} (instalado para todos los usuarios).");
+
+        foreach (var vista in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+        {
+            using var raiz = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, vista);
+            using var lista = raiz.OpenSubKey(Desinstalar);
+            foreach (var nombre in lista?.GetSubKeyNames() ?? [])
+            {
+                using var clave = lista!.OpenSubKey(nombre);
+                if (clave?.GetValue("DisplayName") is string d && d.StartsWith(Viejo, StringComparison.OrdinalIgnoreCase))
+                    nota($"Queda la entrada \"{d}\" en el registro del equipo ({nombre}).");
+            }
+        }
     }
 
     /// <summary>Folders before their contents, paths relative to the root. Links are not entered.</summary>

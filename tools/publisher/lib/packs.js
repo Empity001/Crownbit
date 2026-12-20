@@ -5,9 +5,27 @@ const git = require('./git')
 const nebula = require('./nebula')
 const largeAssets = require('./largeAssets')
 const profiles = require('./profiles')
+const { huellas } = require('../../../engine/src/lib/huellas.js')
 const { loadState, saveState } = require('./config')
 
 const MIRRORED = ['repo', 'servers', 'images']
+
+const parseJson = (text) => JSON.parse(String(text).replace(/^\uFEFF/, ''))
+
+/**
+ * huellas.json, what running launchers look at to know whether to reload (engine/src/lib/huellas.js). It must describe the
+ * distribution.json that goes out with it: `distributionText` is that file (the one on disk unless another is given) and
+ * avisos.json is read from the repository. Without a distribution there is nothing to describe.
+ */
+function writeHuellas(repoRoot, distributionText) {
+    const read = (name) => { try { return fs.readFileSync(path.join(repoRoot, name), 'utf8') } catch { return null } }
+    const text = distributionText === undefined ? read('distribution.json') : distributionText
+    if (!text) return false
+    let avisos = null
+    try { avisos = parseJson(read('avisos.json')) } catch { /* not published yet */ }
+    fs.writeFileSync(path.join(repoRoot, 'huellas.json'), JSON.stringify(huellas(parseJson(text), avisos)) + '\n', 'utf8')
+    return true
+}
 
 async function ensureRepoReady(config, log) {
     const repoRoot = config.empiPacksRepoPath
@@ -130,6 +148,7 @@ async function compile(config, options, log, step) {
     for (const line of profiles.applyLinks(distribution, (id) => { try { return nebula.readServerMeta(config, id) } catch { return null } }).lines) log(line)
     const rewritten = largeAssets.rewriteDistributionUrls(distribution, urlMap, nebula.baseUrl(config))
     fs.writeFileSync(path.join(repoRoot, 'distribution.json'), JSON.stringify(distribution, null, 2) + '\n', 'utf8')
+    writeHuellas(repoRoot)   // after the index: it describes it
     if (planned.length > 0) {
         const toUpload = planned.filter((file) => file.needsUpload)
         log(`${planned.length} archivo(s) grandes van a un Release (${rewritten} enlaces ajustados); ${toUpload.length} por subir.`)
@@ -166,6 +185,7 @@ async function send(config, options, log, step) {
     await largeAssets.upload(config, await largeAssets.plan(config, large), log)
 
     step('Guardando los cambios')
+    writeHuellas(repoRoot)   // avisos may have been published since compiling
     await git.stage(repoRoot)
     const staged = await git.stagedChanges(repoRoot)
     if (staged.length === 0 && (await git.unpushedCount(repoRoot)) === 0) {
@@ -193,4 +213,4 @@ function status(config) {
     return { compiled, stale }
 }
 
-module.exports = { compile, send, status }
+module.exports = { compile, send, status, writeHuellas }

@@ -103,7 +103,13 @@ public sealed record SystemMemory(double TotalGB, double FreeGB);
 
 public sealed record JavaSettings(
     string ServerId, double MinRAMGb, double MaxRAMGb, double AbsoluteMinGb, double AbsoluteMaxGb,
-    double TotalGB, double FreeGB, string JavaExecutable, List<string> JvmOptions, int SuggestedMajor, string Supported);
+    double TotalGB, double FreeGB, string JavaExecutable, List<string> JvmOptions, int SuggestedMajor, string Supported, double? RecommendedRAMGb = null);
+
+/// <summary>pack.size. UsedBytes is the instance folder as it is now; NeededBytes is what installing asks to have free.</summary>
+public sealed record PackSize(bool Installed, long UsedBytes, long DownloadBytes, long NeededBytes, long FreeBytes);
+
+/// <summary>distro.poll. Soportado = false: the packs publish no fingerprints. The lists are modpack ids, only when Cambio.</summary>
+public sealed record PollResult(bool Cambio, bool Soportado = true, string[]? Nuevos = null, string[]? Quitados = null, string[]? Cambiados = null);
 
 public sealed record JavaDetails(bool Valid, string? Version, string? Vendor, string Path);
 

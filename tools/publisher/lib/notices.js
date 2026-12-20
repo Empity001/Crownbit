@@ -15,6 +15,8 @@ const crypto = require('crypto')
 const git = require('./git')
 const links = require('./links')
 const whitelist = require('./whitelist')
+const { writeHuellas } = require('./packs')
+const { capture } = require('./exec')
 const store = require('./store')
 const gh = require('./gh')
 const MiniMd = require('../public/minimd.js')
@@ -313,6 +315,16 @@ async function syncRepo(config, log) {
 }
 
 /**
+ * huellas.json after avisos.json changed. It describes the distribution.json that is committed (what a push sends), never the one
+ * on disk, which may be a compile not sent yet. Returns the paths to commit.
+ */
+async function refreshHuellas(repo, paths) {
+    let committed = null
+    try { committed = await capture('git', ['show', 'HEAD:distribution.json'], { cwd: repo }) } catch { /* no modpacks yet */ }
+    return writeHuellas(repo, committed) ? [...paths, 'huellas.json'] : paths
+}
+
+/**
  * "Deshacer la última publicación de avisos": what players see goes back to how it was before the last time avisos.json changed (a new
  * commit that restores that state: nothing is rewritten in git's history, so it can itself be undone). The drafts on this PC are not
  * touched; they stay marked as unpublished, so "Publicar avisos" puts them out again once they are right.
@@ -337,7 +349,9 @@ async function undoLast(config, log, step) {
     const paths = await git.knownPaths(repo, ['avisos.json', 'avisos'])
     await git.add(repo, paths, log)
     if ((await git.stagedChangesIn(repo, paths)).length === 0) throw new Error('Todo ya está como en la publicación anterior: no hay nada que deshacer.')
-    await git.commitOnly(repo, 'Deshacer la última publicación de avisos', paths, log)
+    const all = await refreshHuellas(repo, paths)
+    if (all.length > paths.length) await git.add(repo, ['huellas.json'], log)   // the others are already staged
+    await git.commitOnly(repo, 'Deshacer la última publicación de avisos', all, log)
 
     step('Publicando en GitHub')
     await git.push(repo, log)
@@ -397,7 +411,7 @@ async function publish(config, options, log, step) {
     step('Guardando los cambios')
     // only these paths: a modpack that was compiled but not sent yet stays exactly as it is
     // avisos/ only when it exists or git already has it: with no page at all there is no folder, and git refuses a path it does not know (exit 128)
-    const paths = await git.knownPaths(repo, ['avisos.json', 'avisos'])
+    const paths = await refreshHuellas(repo, await git.knownPaths(repo, ['avisos.json', 'avisos']))
     await git.add(repo, paths, log)
     const staged = await git.stagedChangesIn(repo, paths)
     if (staged.length === 0 && (await git.unpushedCount(repo)) === 0) {
