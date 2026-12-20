@@ -314,9 +314,12 @@ async function nuUndoPublish() {
 }
 
 async function nuPublish() {
-    if (nu.dirty || nu.accessDirty) {
-        if (!confirm('Tienes cambios sin guardar. Se publica solo lo que está guardado. ¿Continuar?')) return
+    // los mantenimientos y la agenda se guardan solos al publicar: una casilla marcada y sin «Guardar ajustes» no llegaba a nadie
+    if (nu.accessDirty) {
+        await nuSaveAccess()
+        if (nu.accessDirty) return // no se pudo guardar (o se canceló): no se publica a medias
     }
+    if (nu.dirty && !confirm('La novedad abierta tiene cambios sin guardar y no se van a publicar. ¿Continuar?')) return
     // a button that leads nowhere is found out by the players: look first
     try {
         const links = await api('/api/notices/check-links', { method: 'POST', body: {} })

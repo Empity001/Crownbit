@@ -1179,7 +1179,7 @@ function quitarDeInicio(id) {
   guardar(); SON.cerrar();
   estado.foco = focoInicial();
   if (estado.panel) { filaSucia = true; if (estado.panel === 'todos') pintarRejilla(0); }
-  else { pintarFila(); bloques[estado.foco]?.focus({ preventScroll: true }); }
+  else { pintarFila(true); bloques[estado.foco]?.focus({ preventScroll: true }); }
   actualizarBarra();
   avisar('Quitado del inicio. Sigue en Todos.');
 }
