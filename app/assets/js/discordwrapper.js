@@ -127,18 +127,20 @@ function getLauncherImageText(settings){
         || 'Crownbit'
 }
 
+// Uploaded asset of the Discord application, for when there is no image to load by URL.
+const FALLBACK_IMAGE = 'crownbit'
+
+/** The modpack's image: by https URL (nothing to upload to the Developer Portal), then an uploaded key, then the launcher's. */
 function getServerImage(server, settings){
     const raw = getRawServer(server)
-    return firstImageReference(
-        raw?.discord?.largeImageUrl,
-        raw?.discord?.imageUrl,
+    const byUrl = [raw?.discord?.largeImageUrl, raw?.discord?.imageUrl, raw?.discord?.largeImageKey, raw?.icon]
+        .map(normalizeImageReference)
+        // Discord cuts off image references longer than 256 characters
+        .find(reference => reference != null && /^https:/i.test(reference) && reference.length <= 256)
+    return byUrl ?? firstImageReference(
         raw?.discord?.largeImageKey,
-        // Every Empi pack already publishes an icon URL. This allows the
-        // launcher to use each version image without uploading it again to
-        // Discord's Developer Portal.
-        raw?.icon,
         getLauncherImage(settings)
-    )
+    ) ?? FALLBACK_IMAGE
 }
 
 function getServerImageText(server){
@@ -336,15 +338,19 @@ exports.setNavigationPresence = function(settings, server){
         return false
     }
 
+    const largeImage = getServerImage(server, settings)
     const launcherImage = getLauncherImage(settings)
 
     publishActivity({
         details: 'Navegando...',
         state: trimText(getVersionLabel(server)),
-        // When no image URL/key is supplied, Discord falls back to the
-        // application's icon from General Information.
-        largeImageKey: launcherImage,
-        largeImageText: launcherImage ? trimText(getLauncherImageText(settings)) : null,
+        // The chosen modpack's icon, with Crownbit's as the small one, the same as while playing.
+        largeImageKey: largeImage,
+        largeImageText: trimText(server == null ? getLauncherImageText(settings) : getServerImageText(server)),
+        smallImageKey: launcherImage && launcherImage !== largeImage ? launcherImage : null,
+        smallImageText: launcherImage && launcherImage !== largeImage
+            ? trimText(getLauncherImageText(settings))
+            : null,
         startTimestamp: launcherStartedAt,
         instance: false
     })
