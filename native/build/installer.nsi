@@ -6,7 +6,7 @@
 ; and what that has to achieve is: the classic launcher disappears, the native one takes its place (a sibling "Crownbit"
 ; folder instead of "Empi Launcher", same "Crownbit.exe" name, same shortcuts, same entry in Apps) and starts. Accounts,
 ; settings and game files live in the user's data folders, not here, so removing the old program never touches them
-; (the launcher itself moves those to their Crownbit names on its first start: Services/Migracion.cs).
+; (from 4.2.0 on the launcher itself clears the data of older versions, once, on its first start: limpieza.rs).
 ;
 ; The same protocol is what this installer's own uninstaller answers, so native -> native updates use the same path.
 Unicode true
@@ -339,6 +339,13 @@ Section "Instalar"
 
   WriteUninstaller "$INSTDIR\${UNINSTALL_EXE}"
 
+  !ifdef CROWNBIT_RUST
+    ; Says that this copy was put here by an installer. Together with InstallLocation it is what lets Crownbit 4.2.0 do its one-time
+    ; clean-up of older data (limpieza.rs), so it is written here and never part of the stage: a development build must not have it.
+    FileOpen $9 "$INSTDIR\instalacion.json" w
+    FileWrite $9 '{"version":"${VERSION}"}'
+    FileClose $9
+  !endif
   WriteRegStr HKCU "${INSTALL_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${INSTALL_KEY}" "ShortcutName" "${SHORTCUT_NAME}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP_NAME} ${VERSION}"

@@ -1,15 +1,16 @@
 // Builds the Crownbit installer, the same three files the classic build produced (installer, .blockmap, latest.yml),
 // so the classic launcher's auto-update can pick it up and replace itself with this one.
 //
-//   node native/build/build.mjs [--version 3.0.0] [--out <folder>] [--stage-only] [--test-id <guid>] [--node <node.exe>] [--sin-electron]
+//   node native/build/build.mjs [--web] [--version 3.0.0] [--out <folder>] [--stage-only] [--test-id <guid>] [--node <node.exe>] [--sin-electron]
 //
 // What goes into the installer (all under one folder, "stage"):
-//   Crownbit.exe + .NET           the WPF interface (self-contained: no runtime to install)
+//   Crownbit.exe                  the Rust interface, compiled from CROWNBIT_RUST (default ../../Crownbit-Rust-f4) into its target/arreglo.
+//                                 With --web, the 4.1.x one instead: WPF + WebView2 + .NET (self-contained)
 //   engine/, app/assets/js/       the headless engine and the classic modules it reuses
 //   node_modules/                 only what those modules require (walked from their require() calls)
 //   runtime/node.exe              runs the engine. Copied from --node / EMPI_NODE_EXE, else the Node that runs this script.
 //                                 TODO: download a pinned portable Node (same major as the launcher's) and check its SHA-256.
-//   runtime/electron.exe          fallback Microsoft sign-in window, kept until WebView2 is proven (--sin-electron leaves it out)
+//   runtime/electron.exe          fallback Microsoft sign-in window, only with --web (--sin-electron leaves it out)
 //   libraries/                    what the classic launcher shipped as extra resources
 //
 // Output (default <repo>/dist):  Empi-Launcher-setup-<v>.exe, <same>.blockmap, latest.yml  (dashes, not spaces: what GitHub serves)
@@ -38,6 +39,8 @@ if (!/^\d+\.\d+\.\d+$/.test(version)) fail(`The version must look like 3.0.0 (go
 const out = path.resolve(value('out', path.join(repo, 'dist')))
 const stage = path.join(out, 'native-stage')
 const guid = value('test-id', APP_GUID)
+const web = flag('web')
+const rust = path.resolve(process.env.CROWNBIT_RUST || path.join(repo, '..', '..', 'Crownbit-Rust-f4'))
 const started = Date.now()
 let stepNumber = 0
 
@@ -170,16 +173,19 @@ function dependencyClosure(roots) {
     return packages
 }
 
-async function main() {
-    console.log(`Crownbit ${version}  (native build)  ->  ${out}`)
+/** The Rust interface. The static data it needs is inside the exe; the icon is stamped afterwards (icono.ps1). */
+async function buildRust() {
+    step('Compilando la interfaz en Rust')
+    if (!fs.existsSync(path.join(rust, 'Cargo.toml'))) fail(`Crownbit in Rust was not found at ${rust} (set CROWNBIT_RUST).`)
+    const own = path.join(os.homedir(), '.cargo', 'bin', 'cargo.exe')
+    const target = path.join(rust, 'target', 'arreglo')
+    await run(fs.existsSync(own) ? own : 'cargo', ['build', '--release'], { cwd: rust, env: { CARGO_TARGET_DIR: target } })
+    const exe = path.join(stage, 'Crownbit.exe')
+    fs.copyFileSync(path.join(target, 'release', 'Crownbit.exe'), exe)
+    await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(here, 'icono.ps1'), '-Exe', exe, '-Ico', path.join(repo, 'build', 'icon.ico')])
+}
 
-    step('Preparando la carpeta de trabajo')
-    fs.rmSync(stage, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 })
-    fs.mkdirSync(stage, { recursive: true })
-    // A build that dies half way must not leave the previous latest.yml (or blockmap) looking like the result of this one.
-    fs.mkdirSync(out, { recursive: true })
-    for (const stale of ['latest.yml', `Empi-Launcher-setup-${version}.exe`, `Empi-Launcher-setup-${version}.exe.blockmap`]) fs.rmSync(path.join(out, stale), { force: true })
-
+async function buildWeb() {
     step('Compilando la interfaz WPF (autocontenida)')
     const dotnet = findDotnet()
     // the WPF interface, published self-contained
@@ -191,6 +197,19 @@ async function main() {
         '-p:SatelliteResourceLanguages=en', '-nologo', '-v:minimal'], { env: { DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_NOLOGO: '1' } })
     // Same file name the classic launcher had, so shortcuts and taskbar pins made for it keep pointing at the launcher.
     fs.renameSync(path.join(stage, 'Crownbit.App.exe'), path.join(stage, 'Crownbit.exe'))
+}
+
+async function main() {
+    console.log(`Crownbit ${version}  (native build)  ->  ${out}`)
+
+    step('Preparando la carpeta de trabajo')
+    fs.rmSync(stage, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 })
+    fs.mkdirSync(stage, { recursive: true })
+    // A build that dies half way must not leave the previous latest.yml (or blockmap) looking like the result of this one.
+    fs.mkdirSync(out, { recursive: true })
+    for (const stale of ['latest.yml', `Empi-Launcher-setup-${version}.exe`, `Empi-Launcher-setup-${version}.exe.blockmap`]) fs.rmSync(path.join(out, stale), { force: true })
+
+    await (web ? buildWeb() : buildRust())
 
     step('Copiando el motor y los modulos del launcher')
     copyTree(path.join(repo, 'engine', 'src'), path.join(stage, 'engine', 'src'))
@@ -223,7 +242,7 @@ async function main() {
     fs.copyFileSync(node, path.join(stage, 'runtime', 'node.exe'))
     console.log(`    ${node}  ${spawnSync(node, ['--version'], { encoding: 'utf8' }).stdout.trim()}  sha256 ${crypto.createHash('sha256').update(fs.readFileSync(node)).digest('hex')}`)
 
-    if (!flag('sin-electron')) {
+    if (web && !flag('sin-electron')) {
         step('Copiando Electron (respaldo de la ventana de inicio de sesion)')
         const electronDist = path.join(repo, 'node_modules', 'electron', 'dist')
         if (!fs.existsSync(path.join(electronDist, 'electron.exe'))) fail('node_modules/electron is missing. Run npm install.')
@@ -249,7 +268,7 @@ async function main() {
     const installer = path.join(out, installerName)
     fs.mkdirSync(out, { recursive: true })
     fs.rmSync(installer, { force: true })
-    await run(findMakensis(), ['/V2', `/DVERSION=${version}`, `/DSTAGE=${stage}`, `/DOUTFILE=${installer}`, `/DAPP_GUID=${guid}`, ...(guid === APP_GUID ? [] : [`/DSHORTCUT_NAME=Empi Launcher (prueba ${guid.slice(-6)})`]),
+    await run(findMakensis(), ['/V2', `/DVERSION=${version}`, `/DSTAGE=${stage}`, `/DOUTFILE=${installer}`, `/DAPP_GUID=${guid}`, ...(web ? [] : ['/DCROWNBIT_RUST']), ...(guid === APP_GUID ? [] : [`/DSHORTCUT_NAME=Empi Launcher (prueba ${guid.slice(-6)})`]),
         `/DICON=${path.join(repo, 'build', 'icon.ico')}`, `/DESTIMATED_KB=${Math.round(stageBytes / 1024)}`, path.join(here, 'installer.nsi')])
     const installerBytes = fs.statSync(installer).size
     console.log(`    ${installerName}: ${(installerBytes / MB).toFixed(0)} MB (${seconds()})`)
