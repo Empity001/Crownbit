@@ -51,7 +51,7 @@ for (const server of [pack(), null]) {
 }
 // the message the real library builds, stopped right before Discord's pipe
 {
-    const real = Object.create(load.call(Module, 'discord-rpc-patch', null, false).Client.prototype)
+    const real = Object.create(load.call(Module, require.resolve('discord-rpc-patch'), null, false).Client.prototype)
     const requests = []
     let refuse = () => false
     Client.prototype.request = async (cmd, args) => { requests.push([cmd, args]); if (refuse(args.activity)) throw new Error('rejected') }
