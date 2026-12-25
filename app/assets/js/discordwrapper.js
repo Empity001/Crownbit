@@ -338,19 +338,11 @@ exports.setNavigationPresence = function(settings, server){
         return false
     }
 
-    const largeImage = getServerImage(server, settings)
-    const launcherImage = getLauncherImage(settings)
-
+    // Browsing says nothing about any modpack: only Crownbit's own image.
     publishActivity({
         details: 'Navegando...',
-        state: trimText(getVersionLabel(server)),
-        // The chosen modpack's icon, with Crownbit's as the small one, the same as while playing.
-        largeImageKey: largeImage,
-        largeImageText: trimText(server == null ? getLauncherImageText(settings) : getServerImageText(server)),
-        smallImageKey: launcherImage && launcherImage !== largeImage ? launcherImage : null,
-        smallImageText: launcherImage && launcherImage !== largeImage
-            ? trimText(getLauncherImageText(settings))
-            : null,
+        largeImageKey: getLauncherImage(settings) || 'crownbit',
+        largeImageText: trimText(getLauncherImageText(settings)),
         startTimestamp: launcherStartedAt,
         instance: false
     })
