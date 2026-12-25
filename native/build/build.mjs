@@ -182,6 +182,9 @@ async function buildRust() {
     await run(fs.existsSync(own) ? own : 'cargo', ['build', '--release'], { cwd: rust, env: { CARGO_TARGET_DIR: target } })
     const exe = path.join(stage, 'Crownbit.exe')
     fs.copyFileSync(path.join(target, 'release', 'Crownbit.exe'), exe)
+    // Steam Input: Crownbit loads it at run time, only while Steam is open
+    const steam = path.join(repo, 'native', 'src', 'Crownbit.App', 'Vendor', 'Steam')
+    fs.copyFileSync(path.join(steam, 'steam_api64.dll'), path.join(stage, 'steam_api64.dll'))
     await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(here, 'icono.ps1'), '-Exe', exe, '-Ico', path.join(repo, 'build', 'icon.ico')])
 }
 
