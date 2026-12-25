@@ -82,11 +82,16 @@ Los avisos de la barra superior te dicen si falta algo. Las rutas se pueden camb
 
 ## Ficha de cada modpack
 
-- **Ajustes**: nombre, versión, IP, Java, opciones, **Memoria** y Discord (Rich Presence). En **Memoria** pones la RAM
+- **Ajustes**: nombre, versión, IP, Java, opciones, **Memoria**, **Argumentos de Java** y **Discord al jugar**. En **Memoria** pones la RAM
   mínima y máxima (en GB, de 0,5 en 0,5) con la que empieza un jugador que abre el modpack; se guarda en
   `servermeta.json` (`javaOptions.ram`, con `recommended` igual a la máxima para los launchers antiguos). Cada jugador
   puede cambiarla luego en Ajustes › Java, y si cambias los números aquí la reciben una sola vez al actualizar.
   Nunca se pasa de lo que el equipo del jugador puede dar.
+  Los **Argumentos de Java** vienen con los estándar de Crownbit (sin tocarlos no se publica nada); vacío publica
+  "ninguno". Van en `javaOptions.jvmOptions` y no reemplazan los que un jugador haya escrito a mano.
+  **Discord al jugar** va en `discord`: tipo, dos líneas, imágenes, tiempo, grupo y hasta dos botones; lo vacío sale
+  como siempre. No se ofrece lo que la conexión local de Discord no documenta o no aplica: transmitir, estado
+  personalizado, cambiar el nombre "Crownbit", unirse a la partida y botones de tienda.
 - **Apariencia**: icono, color de acento, fondo y banner (con su vista previa ligera opcional). Las imágenes van
   a la carpeta `files` con los nombres que busca el launcher; si pesan más de 40 MB, **Enviar** las sube solas a un Release.
 - **Protección**: un explorador de los archivos del modpack donde marcas cada carpeta o archivo como

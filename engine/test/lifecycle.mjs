@@ -2,6 +2,8 @@
 // The launch bookkeeping around a running game, with a stand-in process instead of Minecraft (see test.spawnFake in game.js):
 // it is detected as running, keeps the engine alive, is stopped on request, and a crash is reported and cleaned up.
 import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
 import { startEngine, check } from './harness.mjs'
 
 const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
@@ -45,6 +47,26 @@ try {
     await new Promise((r) => setTimeout(r, 400))
     const idle = await engine.call('game.status')
     check('after a crash the launcher is idle again', idle.ok && idle.result.phase === 'idle', JSON.stringify(idle.result))
+
+    // ---- what Discord shows (fixtures/fake-discord.js) with and without a Rich Presence mod in the modpack ----
+    const shown = () => engine.output().split(/\r?\n/).filter((line) => line.startsWith('FAKE_DISCORD ')).map((line) => JSON.parse(line.slice(13)))
+    const settle = () => new Promise((r) => setTimeout(r, 600))
+    const usual = shown().map((a) => a?.details ?? null)
+    check('without one: Jugando while it is open, and back to Navegando', usual.includes('Jugando') && usual.at(-1) === 'Navegando...', JSON.stringify(usual))
+    const { servers, selected } = (await engine.call('distro.load')).result
+    const mods = path.join((await engine.call('config.get')).result.instanceDirectory, selected ?? servers[0].id, 'mods')
+    fs.mkdirSync(mods, { recursive: true })
+    fs.writeFileSync(path.join(mods, 'CraftPresence-2.4.2.jar'), '')
+    engine.events.length = 0
+    const before = shown().length
+    await engine.call('test.spawnFake', { script: started })
+    await engine.waitFor((e) => e.event === 'game.state' && e.data.phase === 'running', 15000)
+    await engine.call('discord.navigation', {})
+    await settle()
+    check('with one: the launcher withdraws its activity and shows nothing while the game is open', JSON.stringify(shown().slice(before)) === '[null]', JSON.stringify(shown().slice(before)))
+    await engine.call('game.stop', { force: true })
+    await settle()
+    check('and Navegando is back when it closes', shown().at(-1)?.details === 'Navegando...', JSON.stringify(shown().at(-1)))
 } catch (err) {
     console.log('FAIL  ' + err.message)
     process.exitCode = 1

@@ -5,6 +5,8 @@ const { spawn } = require('child_process')
 const { runNode } = require('./exec')
 const { readJson, writeJson } = require('./config')
 const { normalizeRam } = require('./ram')
+const jvmArgs = require('../../../app/assets/js/jvmargs')
+const { review: reviewDiscord } = require('../../../app/assets/js/discordactivity')
 const versions = require('./versions')
 // The one table for "which Java does this Minecraft version want" lives in the engine (engine/src/lib/javareq.js); the Publisher
 // reuses it instead of keeping its own copy, so the two can never quietly drift apart the way the launcher's own open-ended ranges
@@ -126,7 +128,8 @@ function applyDefaultJavaOptions(distribution, log) {
         if (server.javaOptions && server.javaOptions.supported) continue
         const guess = javareq.defaultFor(server.minecraftVersion)
         if (!guess) continue
-        server.javaOptions = { ...guess, distribution: 'TEMURIN', ...(server.javaOptions && server.javaOptions.ram ? { ram: server.javaOptions.ram } : {}) }
+        const { ram, jvmOptions } = server.javaOptions || {}
+        server.javaOptions = { ...guess, distribution: 'TEMURIN', ...(ram ? { ram } : {}), ...(jvmOptions ? { jvmOptions } : {}) }
         if (log) log(`${server.name || server.id}: Java ${guess.suggestedMajor} automático (según su Minecraft ${server.minecraftVersion}).`)
     }
 }
@@ -244,7 +247,7 @@ function getPack(config, id) {
     if (!fs.existsSync(path.join(serversDir(config), id, 'servermeta.json')) && fs.existsSync(path.join(hideDir(config), id, 'servermeta.json'))) {
         const dir = path.join(hideDir(config), id)
         const meta = readJson(path.join(dir, 'servermeta.json'), null)
-        return { ...summarize(config, id, false), meta: meta.meta, mods: modsOf(dir), filesEntries: [], path: dir, javaMajor: null, ram: ramOf(meta) }
+        return { ...summarize(config, id, false), meta: meta.meta, mods: modsOf(dir), filesEntries: [], path: dir, javaMajor: null, ram: ramOf(meta), jvmOptions: jvmOf(meta) }
     }
     const dir = assertPackId(config, id)
     const summary = summarize(config, id)
@@ -259,6 +262,9 @@ function getPack(config, id) {
         // what "Automático" would use for this modpack's Minecraft version, so the Ajustes tab can say so instead of just "Automático"
         javaAuto: javareq.defaultFor(summary.minecraft),
         ram: ramOf(meta),
+        jvmOptions: jvmOf(meta),
+        // the standard ones for each Java, to fill in the field while the author has not changed them
+        jvmStandard: Object.fromEntries([8, 17, 21, 25].map((major) => [major, jvmArgs.standard(major)])),
         mods,
         filesEntries: fs.existsSync(filesDir) ? fs.readdirSync(filesDir).slice(0, 60) : [],
         path: dir
@@ -278,6 +284,18 @@ function ramOf(data) {
     return { minimumMb: Number.isFinite(ram.minimum) ? ram.minimum : ram.maximum, maximumMb: ram.maximum }
 }
 
+/** The Java a modpack will run on: the author's choice, or the one of its Minecraft version. */
+function majorOf(id, meta) {
+    const stated = meta.javaOptions && meta.javaOptions.suggestedMajor
+    return stated || (javareq.defaultFor(minecraftVersionOf(id)) || { suggestedMajor: 21 }).suggestedMajor
+}
+
+/** The arguments the author published (a list, maybe empty), or null when they left the standard ones. */
+function jvmOf(data) {
+    const list = data && data.meta && data.meta.javaOptions && data.meta.javaOptions.jvmOptions
+    return Array.isArray(list) ? list : null
+}
+
 /** Edits the handful of servermeta fields the UI exposes and leaves everything else in the file alone. */
 function patchMeta(config, id, patch) {
     const file = metaPath(config, id)
@@ -291,10 +309,11 @@ function patchMeta(config, id, patch) {
         if (typeof patch[key] === 'boolean') meta[key] = patch[key]
     }
     if ('javaMajor' in patch) {
-        // choosing another Java must not take the memory the author set with it
-        const ram = meta.javaOptions && meta.javaOptions.ram
-        if (patch.javaMajor) meta.javaOptions = { ...JAVA_OPTIONS(patch.javaMajor), ...(ram ? { ram } : {}) }
-        else if (ram) meta.javaOptions = { ram }
+        // choosing another Java must not take the memory or the arguments the author set with it
+        const { ram, jvmOptions } = meta.javaOptions || {}
+        const kept = { ...(ram ? { ram } : {}), ...(jvmOptions ? { jvmOptions } : {}) }
+        if (patch.javaMajor) meta.javaOptions = { ...JAVA_OPTIONS(patch.javaMajor), ...kept }
+        else if (Object.keys(kept).length > 0) meta.javaOptions = kept
         else delete meta.javaOptions
     }
     if ('ram' in patch) {
@@ -306,6 +325,17 @@ function patchMeta(config, id, patch) {
             if (Object.keys(rest).length > 0) meta.javaOptions = rest
             else delete meta.javaOptions
         }
+    }
+    if ('jvmOptions' in patch) {
+        // null = the standard ones (nothing is written); '' = published with none
+        if (patch.jvmOptions == null) {
+            if (meta.javaOptions) delete meta.javaOptions.jvmOptions
+            if (meta.javaOptions && Object.keys(meta.javaOptions).length === 0) delete meta.javaOptions
+        } else {
+            meta.javaOptions = { ...meta.javaOptions, jvmOptions: jvmArgs.parse(patch.jvmOptions, majorOf(id, meta)) }
+        }
+    } else if ('javaMajor' in patch && meta.javaOptions && meta.javaOptions.jvmOptions) {
+        jvmArgs.parse(meta.javaOptions.jvmOptions, majorOf(id, meta))   // the new Java may not take the arguments of the old one
     }
     if (patch.loaderVersion) {
         const { type } = loaderOf(data)
@@ -319,11 +349,18 @@ function patchMeta(config, id, patch) {
         syncThemeAccent(path.dirname(file), accent)
     }
     if ('discord' in patch) {
-        const clean = (value) => String(value ?? '').trim()
-        const discord = patch.discord && typeof patch.discord === 'object'
-            ? { shortId: clean(patch.discord.shortId), largeImageText: clean(patch.discord.largeImageText), largeImageKey: clean(patch.discord.largeImageKey) }
-            : null
-        if (discord && (discord.shortId || discord.largeImageText || discord.largeImageKey)) meta.discord = discord
+        const { value, problems } = reviewDiscord(patch.discord)
+        // an image key uploaded to Discord's portal, from before images went by link, stays while nobody changes it
+        const old = meta.discord || {}
+        const oldImage = !value.largeImageKey && old.largeImageKey && patch.discord && patch.discord.largeImageKey === old.largeImageKey
+        const wrong = problems.filter((text) => !(oldImage && text.startsWith('La imagen grande ')))
+        if (wrong.length > 0) throw new Error(`Discord: ${wrong.join(' ')}`)
+        if (oldImage) value.largeImageKey = old.largeImageKey
+        // choosing what already happens by itself is not configuring anything
+        if (value.type === 'playing') delete value.type
+        if (value.time === 'elapsed') delete value.time
+        // the three fields of the distribution spec are always there together
+        if (Object.keys(value).length > 0) meta.discord = { shortId: old.shortId || '', largeImageText: '', largeImageKey: '', ...value }
         else delete meta.discord
     }
     if (meta.version && !/^\d+(\.\d+){0,3}([-+][\w.]+)?$/.test(meta.version)) {

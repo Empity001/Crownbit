@@ -3,6 +3,8 @@ const isDiscordRenderer = process.type === 'renderer'
 const discordIpcRenderer = isDiscordRenderer ? require('electron').ipcRenderer : null
 const { Client } = isDiscordRenderer ? { Client: null } : require('discord-rpc-patch')
 
+const { TYPES, review } = require('./discordactivity')
+
 const logger = LoggerUtil.getLogger('DiscordWrapper')
 
 let client = null
@@ -145,7 +147,9 @@ function getServerImage(server, settings){
 
 function getServerImageText(server){
     const raw = getRawServer(server)
-    return raw?.discord?.largeImageText || raw?.name || raw?.id || 'Minecraft'
+    const asked = trimText(raw?.discord?.largeImageText)
+    // Discord rejects texts of a single letter
+    return asked.length > 1 ? asked : raw?.name || raw?.id || 'Minecraft'
 }
 
 function activitySignature(activity){
@@ -165,26 +169,44 @@ function withoutImages(activity){
     return fallback
 }
 
+/** Only what Discord has always taken: the last resort when it rejects something a modpack configured. */
+function onlyBasics({ details, state, startTimestamp }){
+    return compactActivity({ details, state, startTimestamp, instance: false })
+}
+
+/** discord-rpc-patch builds the message but leaves the activity type out: it is added on its way to Discord. */
+function deliver({ type, ...activity }){
+    if(!type){
+        return client.setActivity(activity)
+    }
+    const target = client
+    return Object.create(target, {
+        request: { value: (cmd, args) => target.request(cmd, { ...args, activity: { ...args.activity, type } }) }
+    }).setActivity(activity)
+}
+
 async function sendActivity(activity, signature){
     try {
-        await client.setActivity(activity)
+        await deliver(activity)
         lastActivitySignature = signature
         logger.debug('Discord Rich Presence updated.')
         return
     } catch(error){
         // A wrong asset key used to make the complete presence disappear.
-        // Retry without artwork so the text and timer still work.
-        if(hasImageFields(activity)){
-            logger.warn(`Discord rejected a Rich Presence image. Retrying without artwork: ${error.message}`)
+        // Retry without artwork, then with the bare text and timer.
+        logger.warn(`Discord rejected the Rich Presence: ${error.message}`)
+        const fallbacks = [
+            ...(hasImageFields(activity) ? [withoutImages(activity)] : []),
+            ...(activity.type || activity.buttons || activity.partyMax ? [onlyBasics(activity)] : [])
+        ]
+        for(const fallback of fallbacks){
             try {
-                await client.setActivity(withoutImages(activity))
+                await deliver(fallback)
                 lastActivitySignature = signature
                 return
             } catch(fallbackError){
                 logger.warn(`Unable to update Discord Rich Presence: ${fallbackError.message}`)
             }
-        } else {
-            logger.warn(`Unable to update Discord Rich Presence: ${error.message}`)
         }
         lastActivitySignature = null
     }
@@ -360,19 +382,28 @@ exports.setPlayingPresence = function(settings, server){
         return false
     }
 
+    // What the modpack configured (Publisher > Ajustes > Discord); whatever it left out or got wrong stays as always.
+    const { value: own, problems } = review(getRawServer(server)?.discord)
+    if(problems.length > 0){
+        logger.warn(`Ignoring part of the modpack's Rich Presence: ${problems.join(' ')}`)
+    }
+    const type = TYPES[own.type || 'playing']
     const largeImage = getServerImage(server, settings)
-    const launcherImage = getLauncherImage(settings)
+    const smallImage = own.smallImageKey || getLauncherImage(settings)
+    const showSmall = smallImage && smallImage !== largeImage
 
     publishActivity({
-        details: 'Jugando',
-        state: trimText(getVersionLabel(server)),
+        type: type.id || null,
+        details: own.details || type.details,
+        state: own.state || trimText(getVersionLabel(server)),
         largeImageKey: largeImage,
         largeImageText: largeImage ? trimText(getServerImageText(server)) : null,
-        smallImageKey: launcherImage && launcherImage !== largeImage ? launcherImage : null,
-        smallImageText: launcherImage && launcherImage !== largeImage
-            ? trimText(getLauncherImageText(settings))
-            : null,
-        startTimestamp: Date.now(),
+        smallImageKey: showSmall ? smallImage : null,
+        smallImageText: showSmall ? own.smallImageText || trimText(getLauncherImageText(settings)) : null,
+        startTimestamp: own.time === 'none' ? null : Date.now(),
+        partySize: own.partySize,
+        partyMax: own.partyMax,
+        buttons: own.buttons,
         instance: false
     })
 

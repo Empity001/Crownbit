@@ -36,11 +36,13 @@ function flattenModules(modules, accumulator = []) {
 
 function getServerPackFingerprint(server) {
     const raw = server?.rawServer || server || {}
+    // the Java arguments change nothing on disk: other ones must not ask the player to update
+    const { jvmOptions: _jvmOptions, ...javaOptions } = raw.javaOptions || {}
     const descriptor = {
         id: raw.id,
         version: raw.version,
         minecraftVersion: raw.minecraftVersion,
-        javaOptions: raw.javaOptions || null,
+        javaOptions: raw.javaOptions ? javaOptions : null,
         modules: raw.modules || []
     }
     return crypto.createHash('sha256').update(stableStringify(descriptor)).digest('hex')

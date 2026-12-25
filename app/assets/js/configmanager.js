@@ -2,6 +2,7 @@ const fs   = require('fs-extra')
 const { LoggerUtil } = require('helios-core')
 const os   = require('os')
 const path = require('path')
+const jvmArgs = require('./jvmargs')
 
 const logger = LoggerUtil.getLogger('ConfigManager')
 
@@ -677,12 +678,7 @@ function defaultJavaConfig8(ram) {
         maxRAM: resolveSelectedRAM(ram, 'max'),
         ...packRamMark(ram),
         executable: null,
-        jvmOptions: [
-            '-XX:+UseConcMarkSweepGC',
-            '-XX:+CMSIncrementalMode',
-            '-XX:-UseAdaptiveSizePolicy',
-            '-Xmn128M'
-        ],
+        jvmOptions: jvmArgs.base(8),
     }
 }
 
@@ -692,14 +688,7 @@ function defaultJavaConfig17(ram) {
         maxRAM: resolveSelectedRAM(ram, 'max'),
         ...packRamMark(ram),
         executable: null,
-        jvmOptions: [
-            '-XX:+UnlockExperimentalVMOptions',
-            '-XX:+UseG1GC',
-            '-XX:G1NewSizePercent=20',
-            '-XX:G1ReservePercent=20',
-            '-XX:MaxGCPauseMillis=50',
-            '-XX:G1HeapRegionSize=32M'
-        ],
+        jvmOptions: jvmArgs.base(17),
     }
 }
 
@@ -708,12 +697,36 @@ function defaultJavaConfig17(ram) {
  * 
  * @param {string} serverid The server id.
  * @param {*} mcVersion The minecraft version of the server.
+ * @param {Array.<string>} jvmOptions What the modpack publishes in `javaOptions.jvmOptions`; undefined when it publishes nothing.
  */
-exports.ensureJavaConfig = function(serverid, effectiveJavaOptions, ram) {
+exports.ensureJavaConfig = function(serverid, effectiveJavaOptions, ram, jvmOptions) {
     if(!Object.prototype.hasOwnProperty.call(config.javaConfig, serverid)) {
         config.javaConfig[serverid] = defaultJavaConfig(effectiveJavaOptions, ram)
     } else {
         applyPackRam(config.javaConfig[serverid], ram)
+    }
+    applyPackJvm(config.javaConfig[serverid], jvmArgs.fromPack(jvmOptions, effectiveJavaOptions.suggestedMajor), effectiveJavaOptions.suggestedMajor)
+}
+
+/**
+ * The Java arguments the author publishes (Publisher > Ajustes > Argumentos de Java) replace the standard ones, but never the ones a
+ * player wrote (`jvmOwn`). `packJvm` is what the author published last; when they go back to the standard ones, so does the player.
+ */
+function applyPackJvm(javaConfig, asked, major) {
+    if(asked == null) {
+        if(javaConfig.packJvm != null && !javaConfig.jvmOwn) {
+            javaConfig.jvmOptions = jvmArgs.base(major)
+        }
+        delete javaConfig.packJvm
+        return
+    }
+    // a configuration from before `jvmOwn` existed: anything that is not Crownbit's own was written by the player
+    if(javaConfig.packJvm == null && !jvmArgs.isStandard(javaConfig.jvmOptions)) {
+        javaConfig.jvmOwn = true
+    }
+    javaConfig.packJvm = asked
+    if(!javaConfig.jvmOwn) {
+        javaConfig.jvmOptions = [...asked]
     }
 }
 
@@ -828,9 +841,32 @@ exports.getJVMOptions = function(serverid){
  * @param {string} serverid The server id.
  * @param {Array.<string>} jvmOptions An array of the new additional arguments for JVM 
  * initialization.
+ * @param {boolean} automatic True when the launcher itself changes them, not the player.
  */
-exports.setJVMOptions = function(serverid, jvmOptions){
-    config.javaConfig[serverid].jvmOptions = jvmOptions
+exports.setJVMOptions = function(serverid, jvmOptions, automatic = false){
+    const javaConfig = config.javaConfig[serverid]
+    if(!automatic && !jvmArgs.same(jvmOptions, javaConfig.jvmOptions || [])) {
+        // writing back what the modpack brings (or the standard ones) is no longer a choice of their own
+        javaConfig.jvmOwn = !(javaConfig.packJvm != null ? jvmArgs.same(jvmOptions, javaConfig.packJvm) : jvmArgs.isStandard(jvmOptions))
+    }
+    javaConfig.jvmOptions = jvmOptions
+}
+
+/**
+ * Whose the additional JVM arguments are.
+ * 
+ * @param {string} serverid The server id.
+ * @returns {string} 'player', 'pack' or 'standard'.
+ */
+exports.getJVMOptionsSource = function(serverid){
+    const javaConfig = config.javaConfig[serverid]
+    if(javaConfig.jvmOwn) {
+        return 'player'
+    }
+    if(javaConfig.packJvm != null) {
+        return 'pack'
+    }
+    return jvmArgs.isStandard(javaConfig.jvmOptions) ? 'standard' : 'player'
 }
 
 // Game Settings

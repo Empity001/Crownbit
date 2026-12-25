@@ -9,6 +9,8 @@ import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
+// every engine started by a test (also the ones that spawn it themselves) gets a stand-in for Discord
+process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS || ''} --require "${path.join(here, 'fixtures', 'fake-discord.js').replaceAll('\\', '/')}"`.trim()
 
 export async function startEngine({ label = 'test', env = {}, prepare, root: reuse } = {}) {
     const root = reuse ?? fs.mkdtempSync(path.join(os.tmpdir(), `empi-${label}-`))

@@ -957,6 +957,8 @@ input[type=range]:focus-visible { outline: 2px solid var(--accent); outline-offs
 .entry.file button:hover { color: var(--danger); background: rgb(255 255 255 / .06); }
 .entry.file button .i { width: 12px; height: 12px; }
 .entry.managed { border-style: dashed; }
+.jvm-field { display: grid; gap: 12px; justify-items: start; margin-top: 14px; }
+.jvm-field textarea { width: 100%; max-width: 640px; font-size: 13px; }
 @media (max-width: 720px) { .ram-fields { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---- profiles: a card per profile (the modpack itself first), and a list of the versions that can be added */

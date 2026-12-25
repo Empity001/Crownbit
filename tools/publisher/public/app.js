@@ -826,14 +826,24 @@ function settingsForm(pack) {
 
     const address = value('address', meta.address)
 
-    // Discord Rich Presence: three related fields kept together in the draft.
-    const discord = { shortId: '', largeImageText: '', largeImageKey: '', ...(meta.discord || {}), ...(state.draft.discord || {}) }
-    const setDiscord = (key) => (event) => {
-        discord[key] = event.target.value
+    // Discord while playing: everything travels together in the draft. An empty field keeps what Crownbit shows by default.
+    const DISCORD_TYPES = [['playing', 'Jugando a Crownbit', 'Jugando'], ['listening', 'Escuchando Crownbit', 'Escuchando'], ['watching', 'Viendo Crownbit', 'Viendo'], ['competing', 'Compitiendo en Crownbit', 'Compitiendo']]
+    const discord = { ...('discord' in state.draft ? state.draft.discord : meta.discord) }
+    const discordButtons = [0, 1].map((i) => ({ label: '', url: '', ...((discord.buttons || [])[i] || {}) }))
+    const setDiscord = (key, value) => {
+        discord[key] = value
         state.draft.discord = { ...discord }
         markDirty()
     }
-    const imageInput = h('input', { value: discord.largeImageKey, oninput: setDiscord('largeImageKey'), placeholder: 'https://…/icon.png' })
+    const discordField = (key, attrs) => h('input', { value: discord[key] ?? '', oninput: (event) => setDiscord(key, event.target.value), ...attrs })
+    const detailsInput = discordField('details', { maxlength: '128' })
+    const paintDetails = () => { detailsInput.placeholder = DISCORD_TYPES.find(([id]) => id === (discord.type || 'playing'))[2] }
+    paintDetails()
+    const largeImageInput = discordField('largeImageKey', { placeholder: 'El icono del modpack' })
+    const buttonField = (i, key, attrs) => h('input', {
+        value: discordButtons[i][key], ...attrs,
+        oninput: (event) => { discordButtons[i][key] = event.target.value; setDiscord('buttons', discordButtons.map((button) => ({ ...button }))) }
+    })
 
     // Memory: where a player STARTS with this modpack (Ajustes > Java in the launcher lets each one change it afterwards). Typed in GB, kept in MB.
     const ram = 'ram' in state.draft ? state.draft.ram : pack.ram
@@ -861,6 +871,35 @@ function settingsForm(pack) {
     }
     paintRamHint()
 
+    // Java arguments: null = the standard ones (nothing is published), '' = published with none.
+    const jvmText = (list) => list.join('\n')
+    const jvmStandard = () => {
+        const major = ('javaMajor' in state.draft ? state.draft.javaMajor : pack.javaMajor) || (pack.javaAuto && pack.javaAuto.suggestedMajor) || 21
+        return (pack.jvmStandard || {})[major] || []
+    }
+    const jvmSaved = 'jvmOptions' in state.draft ? state.draft.jvmOptions : pack.jvmOptions && jvmText(pack.jvmOptions)
+    const jvmInput = h('textarea', { rows: '9', spellcheck: 'false', 'aria-label': 'Argumentos de Java', placeholder: 'Sin argumentos', value: jvmSaved ?? jvmText(jvmStandard()), oninput: () => setJvm() })
+    const jvmHint = h('small', { class: 'muted ram-hint' })
+    const jvmWords = () => jvmInput.value.split(/\s+/).filter(Boolean)
+    let jvmIsStandard = jvmSaved == null
+    const paintJvmHint = () => {
+        const count = jvmWords().length
+        jvmHint.textContent = jvmIsStandard ? 'Los estándar de Crownbit para el Java de este modpack.'
+            : count === 0 ? 'Se publicará sin ningún argumento.' : `${plural(count, 'argumento propio', 'argumentos propios')} de este modpack.`
+    }
+    function setJvm() {
+        jvmIsStandard = jvmWords().join(' ') === jvmStandard().join(' ')
+        state.draft.jvmOptions = jvmIsStandard ? null : jvmInput.value
+        paintJvmHint()
+        markDirty()
+    }
+    // another Java has other standard ones: the field follows while nobody has changed it
+    const setJava = (event) => {
+        set('javaMajor')(event)
+        if (jvmIsStandard) jvmInput.value = jvmText(jvmStandard())
+    }
+    paintJvmHint()
+
     const head = (title) => h('div', { class: 'module-head' }, h('h3', {}, title))
     return h('form', { class: 'bento', onsubmit: (event) => { event.preventDefault(); saveMeta() } },
         h('section', { class: 'module' }, head('Identidad'),
@@ -879,7 +918,7 @@ function settingsForm(pack) {
                 h('label', {}, `Versión de ${LOADER_NAMES[pack.loader.type] || 'loader'}`,
                     h('select', { id: 'metaLoaderVersion', onchange: set('loaderVersion') }, h('option', { value: pack.loader.version }, pack.loader.version))),
                 h('label', {}, 'Java',
-                    h('select', { onchange: set('javaMajor') }, ...JAVA_CHOICES.map(([id, label]) =>
+                    h('select', { onchange: setJava }, ...JAVA_CHOICES.map(([id, label]) =>
                         h('option', { value: id, selected: String(value('javaMajor', pack.javaMajor || '')) === id },
                             id === '' ? (pack.javaAuto ? `Automático (Java ${pack.javaAuto.suggestedMajor})` : 'Automático') : label))),
                     h('small', { class: 'muted' }, 'Automático elige el Java según la versión de Minecraft al Compilar (17 para 1.17-1.20.4, 21 para 1.20.5-1.21.x, 25 para 26.x en adelante). Elige uno a mano solo si sabes que este modpack necesita otra cosa.')))),
@@ -895,18 +934,36 @@ function settingsForm(pack) {
                 h('label', {}, 'Máxima (GB)', ramMax),
                 h('button', { type: 'button', class: 'btn small', onclick: () => { ramMin.value = ''; ramMax.value = ''; setRam() } }, 'Quitar')),
             ramHint),
-        h('details', { class: 'module advanced span2', open: !!(meta.discord && meta.discord.shortId) },
-            h('summary', {}, 'Discord (Rich Presence)'),
-            h('p', { class: 'muted' }, 'Lo que ven tus amigos en Discord mientras juegas este modpack. Déjalo vacío para no mostrar nada.'),
+        h('section', { class: 'module span2' }, head('Argumentos de Java'),
+            h('p', { class: 'muted small-help' }, 'Con qué argumentos abre Java este modpack, uno por línea. Vienen puestos los estándar de Crownbit; déjalo vacío para publicar sin ninguno. Quien ya escribió los suyos en su launcher los conserva, y la memoria máxima la elige siempre cada jugador.'),
+            h('div', { class: 'jvm-field' }, jvmInput,
+                h('button', { type: 'button', class: 'btn small', onclick: () => { jvmInput.value = jvmText(jvmStandard()); setJvm() } }, 'Volver a los estándar')),
+            jvmHint),
+        h('details', { class: 'module advanced span2', open: !!meta.discord || 'discord' in state.draft },
+            h('summary', {}, 'Discord al jugar'),
+            h('p', { class: 'muted' }, 'Lo que ven los demás en Discord mientras alguien juega este modpack. Lo que dejes vacío sale como siempre: «Jugando», la versión, el icono del modpack y la corona pequeña. En los menús se ve solo Crownbit. Si el modpack trae su propio mod de Rich Presence (como CraftPresence), aquí no se muestra nada y manda el mod.'),
             h('div', { class: 'form-grid', style: 'margin-top:14px;max-width:none' },
-                h('label', {}, 'Nombre en Discord', h('input', { value: discord.shortId, oninput: setDiscord('shortId'), placeholder: pack.name })),
-                h('label', {}, 'Texto de la imagen', h('input', { value: discord.largeImageText, oninput: setDiscord('largeImageText'), placeholder: `Jugando ${pack.name}` })),
-                h('label', { class: 'wide' }, 'Imagen (enlace)',
-                    h('div', { class: 'inline' }, imageInput,
-                        h('button', {
-                            type: 'button', class: 'btn small',
-                            onclick: () => { imageInput.value = pack.defaultDiscordImage; discord.largeImageKey = pack.defaultDiscordImage; state.draft.discord = { ...discord }; markDirty() }
-                        }, 'Usar el icono del pack'))))),
+                h('label', {}, 'Tipo de actividad',
+                    h('select', { onchange: (event) => { setDiscord('type', event.target.value); paintDetails() } }, ...DISCORD_TYPES.map(([id, label]) => h('option', { value: id, selected: (discord.type || 'playing') === id }, label)))),
+                h('label', {}, 'Tiempo',
+                    h('select', { onchange: (event) => setDiscord('time', event.target.value) },
+                        h('option', { value: 'elapsed', selected: discord.time !== 'none' }, 'Cuánto lleva jugando'),
+                        h('option', { value: 'none', selected: discord.time === 'none' }, 'No mostrarlo'))),
+                h('label', {}, 'Primera línea', detailsInput),
+                h('label', {}, 'Segunda línea', discordField('state', { maxlength: '128', placeholder: `${pack.name} • Minecraft ${pack.minecraft}` })),
+                h('label', {}, 'Imagen grande (enlace https)',
+                    h('div', { class: 'inline' }, largeImageInput,
+                        pack.defaultDiscordImage ? h('button', { type: 'button', class: 'btn small', onclick: () => { largeImageInput.value = pack.defaultDiscordImage; setDiscord('largeImageKey', pack.defaultDiscordImage) } }, 'Usar el icono') : null)),
+                h('label', {}, 'Texto de la imagen grande', discordField('largeImageText', { maxlength: '128', placeholder: pack.name })),
+                h('label', {}, 'Imagen pequeña (enlace https)', discordField('smallImageKey', { placeholder: 'La corona de Crownbit' })),
+                h('label', {}, 'Texto de la imagen pequeña', discordField('smallImageText', { maxlength: '128', placeholder: 'Crownbit' })),
+                h('label', {}, 'Grupo: cuántos hay', discordField('partySize', { type: 'number', min: '1', step: '1', class: 'tnum', placeholder: 'sin grupo' })),
+                h('label', {}, 'Grupo: máximo', discordField('partyMax', { type: 'number', min: '1', step: '1', class: 'tnum', placeholder: 'sin grupo' })),
+                ...[0, 1].flatMap((i) => [
+                    h('label', {}, `Botón ${i + 1}: texto`, buttonField(i, 'label', { maxlength: '32', placeholder: 'sin botón' })),
+                    h('label', {}, `Botón ${i + 1}: enlace https`, buttonField(i, 'url', { maxlength: '512', placeholder: 'https://…' }))])),
+            h('p', { class: 'muted small-help', style: 'margin-top:14px' }, 'El grupo es un número fijo (no cuenta a los jugadores conectados). Discord puede no enseñarte tus propios botones: los ven los demás.'),
+            h('button', { type: 'button', class: 'btn small', style: 'margin-top:12px', onclick: () => { state.draft.discord = null; renderPackDetail() } }, 'Dejarlo como siempre')),
         h('div', { class: 'savebar span2' },
             h('button', { class: 'btn paper', id: 'saveMeta', type: 'submit', disabled: !dirty() }, 'Guardar cambios'),
             h('span', { class: `hint-line${dirty() ? ' dirty' : ''}`, id: 'saveHint' }, dirty() ? 'Cambios sin guardar' : 'Todo guardado. Cuando termines, pulsa Compilar abajo.')))

@@ -85,6 +85,7 @@ function register(handlers, state) {
     let packState = null
     let runtime = null
     let hasRPC = false
+    let modShowsPresence = false   // the game that is open has its own Rich Presence mod: the launcher shows nothing meanwhile
     let lastPercent = -1
     let lastTransferAt = 0
     // The skin server of the running game (only for an offline player with a skin); it lives exactly as long as the game.
@@ -288,7 +289,7 @@ function register(handlers, state) {
             const distro = await DistroAPI.getDistribution()
             const settings = distro?.rawDistribution?.discord
             const wrapper = discord()
-            if (!wrapper) return
+            if (!wrapper || modShowsPresence) return
             if (settings == null) {
                 if (hasRPC) { wrapper.shutdownRPC(); hasRPC = false }
                 return
@@ -300,11 +301,32 @@ function register(handlers, state) {
         }
     }
 
+    /** The active mod that takes care of Discord by itself, or null. Not being able to tell counts as none. */
+    function richPresenceMod(server) {
+        try {
+            const { ConfigManager } = core()
+            const id = server.rawServer.id
+            const dropins = require(path.join(state.appJs, 'dropinmodutil')).scanForDropinMods(path.join(ConfigManager.getInstanceDirectory(), id, 'mods'), server.rawServer.minecraftVersion)
+            return require('../lib/richpresence').find(server.modules, ConfigManager.getModConfiguration(id)?.mods, dropins)
+        } catch (err) {
+            log().warn('Unable to look for Rich Presence mods.', err)
+            return null
+        }
+    }
+
     function setPlayingPresence(distro, server) {
         try {
             const settings = distro?.rawDistribution?.discord
             const wrapper = discord()
             if (settings == null || !wrapper) return
+            const mod = richPresenceMod(server)
+            if (mod) {
+                log().info(`${mod} shows this modpack on Discord: the launcher's own activity is withdrawn until the game closes.`)
+                modShowsPresence = true
+                wrapper.shutdownRPC()
+                hasRPC = false
+                return
+            }
             hasRPC = wrapper.setPlayingPresence(settings, server)
         } catch (err) {
             log().debug('Unable to update Discord playing presence.', err)
@@ -801,6 +823,7 @@ function register(handlers, state) {
         emit('game.exit', exit || { code: null, signal: null, stopped: source.includes('stop') })
         // Same grace period as the classic launcher before it re-reads the pack, so files the game just wrote are settled.
         setTimeout(() => refreshPackStatus().catch((err) => log().warn('Unable to restore launch state.', err)), 900)
+        modShowsPresence = false
         setNavigationPresence()
     }
 

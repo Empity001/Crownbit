@@ -66,13 +66,15 @@ function register(handlers, state) {
             freeGB: +(os.freemem() / GiB).toFixed(2),
             javaExecutable: ConfigManager.getJavaExecutable(id) || '',
             jvmOptions: ConfigManager.getJVMOptions(id) || [],
+            jvmSource: ConfigManager.getJVMOptionsSource(id),   // 'player' | 'pack' | 'standard'
             suggestedMajor: options.suggestedMajor,
             supported: options.supported
         }
     })
 
-    /** Any subset of { minRAMGb, maxRAMGb, javaExecutable, jvmOptions (array or a string split on spaces) } for a modpack. */
-    handlers.set('settings.java.set', async ({ serverId, minRAMGb, maxRAMGb, javaExecutable, jvmOptions } = {}) => {
+    /** Any subset of { minRAMGb, maxRAMGb, javaExecutable, jvmOptions (array or a string split on spaces) } for a modpack.
+     *  automatic: the launcher changes the arguments by itself, so they do not become the player's own. */
+    handlers.set('settings.java.set', async ({ serverId, minRAMGb, maxRAMGb, javaExecutable, jvmOptions, automatic } = {}) => {
         const { ConfigManager } = core()
         const server = await serverById(serverId)
         const id = server.rawServer.id
@@ -82,7 +84,7 @@ function register(handlers, state) {
         if (javaExecutable != null) ConfigManager.setJavaExecutable(id, String(javaExecutable))
         if (jvmOptions != null) {
             const list = Array.isArray(jvmOptions) ? jvmOptions : String(jvmOptions).trim().split(/\s+/).filter(Boolean)
-            ConfigManager.setJVMOptions(id, list)
+            ConfigManager.setJVMOptions(id, list, automatic === true)
         }
         ConfigManager.save()
         return handlers.get('settings.java')({ serverId: id })
